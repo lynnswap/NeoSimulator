@@ -13,9 +13,10 @@ package final class PasteboardSync {
     /// The device whose pasteboard last replaced the Mac's, until the change
     /// is sent to the other devices.
     private var changedSession: DeviceSession?
-    /// Latest observed device-copy sequence. Only this copy may replace the Mac pasteboard,
-    /// preventing a delayed older transfer from overwriting a newer copy.
+    private var nextDeviceCopy = 0
+    /// Only the latest confirmed device copy may replace the Mac pasteboard.
     private var latestDeviceCopy = 0
+    private var automaticWrite: (generation: Int, macEdit: Int)?
 
     /// Reads the choice saved in `preferences`. Without one, it uses the default
     /// that `HostPreferences.registerDefaults()` registers, which is on, so
@@ -34,13 +35,30 @@ package final class PasteboardSync {
         for session in sessions() { session.updatePasteboardSync() }
     }
 
-    /// Numbers a device copy that a connection observed, as the latest one.
-    package func observeDeviceCopy() -> Int {
-        latestDeviceCopy += 1
-        return latestDeviceCopy
+    /// Reserves arrival order without letting an unconfirmed notification supersede a real copy.
+    package func reserveDeviceCopy() -> Int {
+        nextDeviceCopy += 1
+        return nextDeviceCopy
     }
 
-    /// Whether no device copy has been observed since the one `copy` numbers.
+    package func acceptDeviceCopy(_ number: Int) -> Bool {
+        guard number > latestDeviceCopy else { return false }
+        latestDeviceCopy = number
+        return true
+    }
+
+    /// An earlier device may have written the Mac pasteboard while a later notification awaited its reply.
+    /// The later copy still wins unless the user made a new Mac copy in between.
+    package func macEdit(at generation: Int) -> Int {
+        if let automaticWrite, automaticWrite.generation == generation { return automaticWrite.macEdit }
+        return generation
+    }
+
+    package func recordAutomaticWrite(generation: Int, macEdit: Int) {
+        automaticWrite = (generation, macEdit)
+    }
+
+    /// Whether this is still the latest confirmed copy.
     package func isLatestDeviceCopy(_ copy: Int) -> Bool { copy == latestDeviceCopy }
 
     /// Coalesces device-originated copies until the end of the run-loop pass.

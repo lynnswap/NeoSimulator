@@ -786,7 +786,7 @@ extension SimulatorHostTests {
             pasteboard.setString("device", forType: .string)
             return pasteboard.changeCount
         }
-        deviceChange { shouldReplace in shouldReplace() ? copyOnDevice() : nil }
+        deviceChange { apply in try apply { copyOnDevice() } }
         try await wait { sending.transfers == [.send, .send] }
         sessions[2].sendSynchronizedPasteboard()
         try await Task.sleep(for: .milliseconds(50))
@@ -801,9 +801,9 @@ extension SimulatorHostTests {
             await withCheckedContinuation { resumeSend = $0 }
             throw SimulatorError.operation("automatic send failure")
         }
-        deviceChange { shouldReplace in
+        deviceChange { apply in
             await withCheckedContinuation { resumeWrite = $0 }
-            return shouldReplace() ? copyOnDevice() : nil
+            return try apply { copyOnDevice() }
         }
         try await wait { resumeSend != nil && resumeWrite != nil }
         sync.toggle()
@@ -831,6 +831,40 @@ extension SimulatorHostTests {
         #expect(connecting.transfers == [.send, .send])
     }
 
+    @Test func forwardingAClearIgnoresTheReceivingDevicesEarlyEcho() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let preferences = MemoryPreferences()
+        preferences.values[HostPreferences.pasteboardAutomaticSync] = true
+        var sessions: [DeviceSession] = []
+        let sync = PasteboardSync(preferences: preferences) { sessions }
+        let source = TestPasteboardTransport(), receiver = TestPasteboardTransport()
+        for (name, transport) in [("source", source), ("receiver", receiver)] {
+            sessions.append(try makeSession(TestDisplay(), features: [DeviceCapabilities.pasteboard], device: name,
+                                            pasteboard: pasteboard, pasteboardSync: sync, pasteboardTransport: transport))
+        }
+        defer { sessions.forEach { $0.disconnect() } }
+        sessions.forEach { $0.startPasteboardSync() }
+        try await wait { [source, receiver].allSatisfy { $0.observations == 2 && $0.transfers == [.send] } }
+
+        let clear = try #require(source.reportDeviceChange)
+        let version = CoreDevicePasteboardTransport.Version(nonce: "receiver", pasteboardName: "general", changeCount: 3)
+        receiver.replyVersion = version
+        receiver.holdsSends = true
+        pasteboard.clearContents()
+        pasteboard.setString("before clear", forType: .string)
+        clear { apply in try apply { pasteboard.clearContents() } }
+        try await wait { receiver.heldSends == 1 }
+        let cleared = pasteboard.changeCount
+        receiver.deviceChanged(at: version) { apply in try apply { pasteboard.clearContents() } }
+        // The next automatic send runs after the notification's queued write.
+        sessions[1].sendSynchronizedPasteboard()
+        receiver.holdsSends = false
+        receiver.completeSend()
+        try await wait { receiver.transfers.count >= 3 }
+        #expect(pasteboard.changeCount == cleared)
+    }
+
     @Test func queuedAutomaticCoreDevicePasteboardTransfersGiveWayToLaterChanges() async throws {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.lynnswap.NeoSimulatorTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
@@ -852,6 +886,8 @@ extension SimulatorHostTests {
         var device = ""
         let deviceChange = try #require(transport.reportDeviceChange)
         let macChange = try #require(transport.reportMacChange)
+        let deviceVersion = CoreDevicePasteboardTransport.Version(nonce: "device", pasteboardName: "general", changeCount: 2)
+        transport.replyVersion = .init(nonce: "device", pasteboardName: "general", changeCount: 3)
         func mac() -> String? { pasteboard.string(forType: .string) }
         func replaceMac(with text: String) -> Int {
             pasteboard.clearContents()
@@ -860,12 +896,13 @@ extension SimulatorHostTests {
         }
         func copyOnDevice(_ text: String) {
             device = text
-            deviceChange { shouldReplace in shouldReplace() ? replaceMac(with: text) : nil }
+            deviceChange { apply in try apply { replaceMac(with: text) } }
         }
 
         // A device copy queued behind a send does not replace a later Mac copy, even when its turn comes before the
         // Mac's observation reports that copy, which then reaches the device.
-        copyOnDevice("device copy")
+        device = "device copy"
+        transport.deviceChanged(at: deviceVersion) { apply in try apply { replaceMac(with: "device copy") } }
         _ = replaceMac(with: "Mac copy")
         transport.holdsSends = false
         transport.completeSend()
@@ -891,9 +928,9 @@ extension SimulatorHostTests {
         // A device copy observed while the connection writes the one before it replaces the Mac pasteboard, and the
         // earlier write, ready only after it, leaves the Mac pasteboard to it.
         var resumeWrite: CheckedContinuation<Void, Never>?
-        deviceChange { shouldReplace in
+        deviceChange { apply in
             await withCheckedContinuation { resumeWrite = $0 }
-            return shouldReplace() ? replaceMac(with: "first device copy") : nil
+            return try apply { replaceMac(with: "first device copy") }
         }
         try await wait { resumeWrite != nil }
         try #require(resumeWrite != nil)

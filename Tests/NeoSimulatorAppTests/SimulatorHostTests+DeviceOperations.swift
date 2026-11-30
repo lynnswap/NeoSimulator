@@ -458,8 +458,8 @@ extension SimulatorHostTests {
         #expect(display.pasteboards.count == 3)
     }
 
-    @Test(arguments: [false, true])
-    func anEarlierDeviceCopyGivesWayToALaterOneFromAnotherDevice(earlierWriteStarted: Bool) async throws {
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func anEarlierDeviceCopyGivesWayToALaterOneFromAnotherDevice(earlierWriteStarted: Bool, laterAwaitsReply: Bool) async throws {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.lynnswap.NeoSimulatorTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let preferences = MemoryPreferences()
@@ -484,8 +484,7 @@ extension SimulatorHostTests {
         func mac() -> String? { pasteboard.string(forType: .string) }
         // Each write replaces the Mac pasteboard, as the CoreDevice transport's does, only if the connection still
         // lets it once the write is ready.
-        func replaceMac(with text: String, if shouldReplace: @MainActor () -> Bool) -> Int? {
-            guard shouldReplace() else { return nil }
+        func replaceMac(with text: String) -> Int {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
             return pasteboard.changeCount
@@ -493,12 +492,19 @@ extension SimulatorHostTests {
         let reportEarlier = try #require(earlier.reportDeviceChange)
         let reportLater = try #require(later.reportDeviceChange)
         var resumeEarlier: CheckedContinuation<Void, Never>?
-        reportEarlier { shouldReplace in
+        reportEarlier { apply in
             if earlierWriteStarted { await withCheckedContinuation { resumeEarlier = $0 } }
-            return replaceMac(with: "earlier copy", if: shouldReplace)
+            return try apply { replaceMac(with: "earlier copy") }
         }
         if earlierWriteStarted { try await wait { resumeEarlier != nil } }
-        reportLater { shouldReplace in replaceMac(with: "later copy", if: shouldReplace) }
+        if laterAwaitsReply {
+            later.replyVersion = .init(nonce: "later", pasteboardName: "general", changeCount: 2)
+            later.deviceChanged(at: .init(nonce: "later", pasteboardName: "general", changeCount: 3)) { apply in
+                try apply { replaceMac(with: "later copy") }
+            }
+        } else {
+            reportLater { apply in try apply { replaceMac(with: "later copy") } }
+        }
 
         // The earlier device's queue passes its copy first, which a send queued after it shows.
         if earlierWriteStarted {

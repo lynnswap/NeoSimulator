@@ -1056,6 +1056,9 @@ final class TestPasteboard: SimulatorPasteboard {
 /// Records a CoreDevice pasteboard's transfers while tests report its observed changes.
 @MainActor
 final class TestPasteboardTransport: PasteboardTransport {
+    private let sends = CoreDevicePasteboardTransport.SendAcknowledgments()
+    var replyVersion: CoreDevicePasteboardTransport.Version?
+    private var deviceObserver: DevicePasteboardObserver?
     private(set) var transfers: [PasteboardTransfer] = []
     var readError: (any Error)?
     /// Fails the sends that start while it is set.
@@ -1068,9 +1071,14 @@ final class TestPasteboardTransport: PasteboardTransport {
     /// The observations in progress, and how many of the device's have started.
     private(set) var observations = 0
     private(set) var deviceObservations = 0
-    /// The latest observations' change reports. A device change's write that replaces the Mac pasteboard asks
-    /// `shouldReplace` just before it does, as the CoreDevice transport's write does.
-    private(set) var reportDeviceChange: (@MainActor (@escaping @MainActor (_ shouldReplace: @escaping @MainActor () -> Bool) async throws -> Int?) -> Void)?
+    /// Reports a device copy whose origin is already known.
+    var reportDeviceChange: (@MainActor (@escaping DevicePasteboardWrite) -> Void)? {
+        guard let deviceObserver else { return nil }
+        return { write in deviceObserver(write, { accept in accept() }) }
+    }
+    func deviceChanged(at version: CoreDevicePasteboardTransport.Version, write: @escaping DevicePasteboardWrite) {
+        deviceObserver?(write, { accept in sends.whenConfirmed(version, accept) })
+    }
     private(set) var reportMacChange: (@MainActor (@escaping @MainActor () async throws -> Void) -> Void)?
     private var deviceObservationEnd: AsyncThrowingStream<Never, any Error>.Continuation?
     private var macObservationEnd: AsyncThrowingStream<Never, any Error>.Continuation?
@@ -1083,15 +1091,18 @@ final class TestPasteboardTransport: PasteboardTransport {
     func send(_ pasteboard: NSPasteboard) async throws {
         transfers.append(.send)
         let error = sendError
-        if holdsSends { await withCheckedContinuation { heldSendContinuations.append($0) } }
-        if let error { throw error }
+        try await sends.replace {
+            if holdsSends { await withCheckedContinuation { heldSendContinuations.append($0) } }
+            if let error { throw error }
+            return replyVersion
+        }
     }
     func observeDeviceChanges(into pasteboard: NSPasteboard,
-                              _ changed: @escaping @MainActor (@escaping @MainActor (@escaping @MainActor () -> Bool) async throws -> Int?) -> Void) async throws {
+                              _ changed: @escaping DevicePasteboardObserver) async throws {
         let end = AsyncThrowingStream<Never, any Error>.makeStream()
         deviceObservations += 1
         deviceObservationEnd = end.continuation
-        reportDeviceChange = changed
+        deviceObserver = changed
         try await observe(until: end.stream)
     }
     func observeChanges(of pasteboard: NSPasteboard,
