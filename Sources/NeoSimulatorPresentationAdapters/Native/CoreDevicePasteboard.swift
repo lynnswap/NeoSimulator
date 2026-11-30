@@ -3,6 +3,11 @@ import AppKit
 import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 
+package typealias ApplyDevicePasteboard = @MainActor (_ replace: @MainActor () throws -> Int) throws -> Int?
+package typealias DevicePasteboardWrite = @MainActor (_ apply: @escaping ApplyDevicePasteboard) async throws -> Int?
+package typealias DevicePasteboardObserver = @MainActor (_ write: @escaping DevicePasteboardWrite,
+    _ whenConfirmed: (_ accept: @escaping @MainActor () -> Void) -> Void) -> Void
+
 /// A device pasteboard's transfers with a Mac pasteboard. A transfer replaces the destination with all of the
 /// source's items and types.
 @MainActor
@@ -11,11 +16,12 @@ package protocol PasteboardTransport: AnyObject {
     func read(into pasteboard: NSPasteboard) async throws -> Int
     /// Replaces the device's pasteboard with `pasteboard`'s.
     func send(_ pasteboard: NSPasteboard) async throws
-    /// Observes device-originated changes until stopped or cancelled.
-    /// Each `changed` transfer checks `shouldReplace` immediately before replacing `pasteboard`.
+    /// Reports device notifications at arrival. `whenConfirmed` accepts a copy once outstanding sends have ruled out
+    /// their own echo.
+    /// Each transfer passes its synchronous Mac write to `apply`, which checks that it is still current.
     /// It returns the resulting change count, or nil if replacement was declined.
     func observeDeviceChanges(into pasteboard: NSPasteboard,
-                              _ changed: @escaping @MainActor (_ write: @escaping @MainActor (_ shouldReplace: @escaping @MainActor () -> Bool) async throws -> Int?) -> Void) async throws
+                              _ changed: @escaping DevicePasteboardObserver) async throws
     /// Observes `pasteboard`'s later changes until the observation ends or the task is cancelled. For each change that
     /// a device did not write, `changed` receives the transfer that replaces the device's pasteboard with it. A change
     /// that `pasteboard` no longer holds when it is reported, or when its transfer starts, does not transfer.
@@ -36,10 +42,7 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
     private let bindings: Bindings
     /// The device's pasteboard implementation, which the first transfer or observation resolves.
     private var resolvedService: Service?
-    /// The device pasteboard's version that the latest send left, as the device acknowledged it. A device change at or
-    /// before it in the same lifetime is that send's own result or one that a send replaced. It belongs to the
-    /// transport, not to its service, because concurrent first transfers can each resolve a service.
-    private var acknowledgedVersion: Version?
+    private let sends = SendAcknowledgments()
 
     /// A pasteboard's change, as CoreDevice stamps a snapshot of it. Change counts order the changes of one
     /// pasteboard's lifetime, which its nonce and name identify, and no others.
@@ -51,6 +54,41 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
         /// Whether this change came before `other` on the same pasteboard in the same lifetime.
         package func precedes(_ other: Version) -> Bool {
             nonce == other.nonce && pasteboardName == other.pasteboardName && changeCount < other.changeCount
+        }
+    }
+
+    /// Matches a device notification to the version returned by a write to that device.
+    @MainActor
+    package final class SendAcknowledgments {
+        fileprivate private(set) var acknowledgedVersion: Version?
+        private var inFlight = 0
+        private var pending: [(version: Version, accept: @MainActor () -> Void)] = []
+
+        package func replace(_ send: () async throws -> Version?) async rethrows {
+            inFlight += 1
+            defer {
+                inFlight -= 1
+                if inFlight == 0 {
+                    let remaining = pending
+                    pending.removeAll()
+                    for change in remaining { change.accept() }
+                }
+            }
+            guard let version = try await send() else { return }
+            // Only the exact reply is an echo. A distinct copy observed during this send can still win,
+            // even when the send replaced it on the device before replying.
+            pending.removeAll { $0.version == version }
+            if let acknowledgedVersion, version.precedes(acknowledgedVersion) { return }
+            acknowledgedVersion = version
+        }
+
+        package func whenConfirmed(_ version: Version?, _ accept: @escaping @MainActor () -> Void) {
+            if let version, let acknowledgedVersion, version == acknowledgedVersion || version.precedes(acknowledgedVersion) { return }
+            if let version, inFlight > 0 {
+                pending.append((version, accept))
+            } else {
+                accept()
+            }
         }
     }
 
@@ -209,7 +247,7 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
     }
 
     package func observeDeviceChanges(into pasteboard: NSPasteboard,
-                                     _ changed: @escaping @MainActor (_ write: @escaping @MainActor (_ shouldReplace: @escaping @MainActor () -> Bool) async throws -> Int?) -> Void) async throws {
+                                     _ changed: @escaping DevicePasteboardObserver) async throws {
         let bindings = bindings
         let session = try await service().monitor()
         do {
@@ -219,12 +257,9 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
                 // A change that an acknowledged send already replaced is reported late. It would carry the device's
                 // older pasteboard over the send's, and cancel the transfers that the app queued after the send.
                 let version = try bindings.version(snapshot)
-                if let version, let acknowledgedVersion, version == acknowledgedVersion || version.precedes(acknowledgedVersion) {
-                    return
-                }
-                changed { shouldReplace in
-                    try await self.write(snapshot, version: version, into: pasteboard, shouldReplace: shouldReplace)
-                }
+                changed({ apply in
+                    try await self.write(snapshot, version: version, into: pasteboard, apply: apply)
+                }, { accept in self.sends.whenConfirmed(version, accept) })
             }
         } catch {
             do { try bindings.invalidate(session) }
@@ -255,12 +290,12 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
         }
     }
 
-    /// Writes a device change when `shouldReplace` permits, otherwise returns nil.
+    /// Applies the device change if its observation is still current.
     /// If a later send already replaced it on the device, restores this latest observed copy there.
     /// The Mac copy retains its origin so observation does not send it back.
     private func write(_ snapshot: NativeSwiftValue, version: Version?, into pasteboard: NSPasteboard,
-                       shouldReplace: @MainActor () -> Bool) async throws -> Int? {
-        if let version, let acknowledgedVersion, version.precedes(acknowledgedVersion) {
+                       apply: ApplyDevicePasteboard) async throws -> Int? {
+        if let version, let acknowledgedVersion = sends.acknowledgedVersion, version.precedes(acknowledgedVersion) {
             // The device kept its pasteboard when it was sent its own change back. The items go from a pasteboard of
             // their own instead, as a Mac copy does, so that the device's resulting change names that pasteboard as
             // its origin and its observation does not report it, even before the device acknowledges it.
@@ -269,17 +304,14 @@ package final class CoreDevicePasteboardTransport: PasteboardTransport {
             _ = try bindings.write(bindings.unstampedCopy(snapshot), relay)
             try await replace(bindings.capture(relay), on: service())
         }
-        guard shouldReplace() else { return nil }
-        return try bindings.write(snapshot, pasteboard)
+        return try apply { try bindings.write(snapshot, pasteboard) }
     }
 
     /// Replaces the device's pasteboard with `snapshot`, and keeps the version the device acknowledges for the result.
     private func replace(_ snapshot: NativeSwiftValue, on service: Service) async throws {
-        let reply = try await service.replace(snapshot)
-        guard let version = try bindings.version(reply) else { return }
-        // A version of another lifetime replaces the last one, whose count no longer orders the device's changes.
-        if let acknowledgedVersion, version == acknowledgedVersion || version.precedes(acknowledgedVersion) { return }
-        acknowledgedVersion = version
+        try await sends.replace {
+            try await bindings.version(service.replace(snapshot))
+        }
     }
 
     /// Whether `pasteboard` still holds the change that `version` names. A change that names none counts as current.

@@ -32,8 +32,8 @@ package final class NativePasteboardConnection: SimulatorPasteboard {
         let synchronization: Int
         /// The copy's place among the device copies that the app's connections observed.
         let number: Int
-        /// The Mac pasteboard's change count when the copy was observed.
-        let generation: Int
+        /// The last external Mac edit when the device notification arrived.
+        let macEdit: Int
     }
 
     package init(transport: any PasteboardTransport, managing pasteboard: NSPasteboard, sync: PasteboardSync?,
@@ -81,8 +81,8 @@ package final class NativePasteboardConnection: SimulatorPasteboard {
         let (transport, pasteboard, current) = (transport, pasteboard, synchronization)
         observations = [
             observe { [weak self] in
-                try await transport.observeDeviceChanges(into: pasteboard) { write in
-                    self?.deviceDidChange(write, during: current)
+                try await transport.observeDeviceChanges(into: pasteboard) { write, confirm in
+                    self?.deviceDidChange(write, whenConfirmed: confirm, during: current)
                 }
             },
             observe { [weak self] in
@@ -107,15 +107,29 @@ package final class NativePasteboardConnection: SimulatorPasteboard {
 
     /// Queues the write of the device's copy, which replaces the Mac pasteboard only while the copy may replace it,
     /// and reports nothing otherwise.
-    private func deviceDidChange(_ write: @escaping @MainActor (_ shouldReplace: @escaping @MainActor () -> Bool) async throws -> Int?,
+    private func deviceDidChange(_ write: @escaping DevicePasteboardWrite,
+                                 whenConfirmed: (_ accept: @escaping @MainActor () -> Void) -> Void,
                                  during synchronization: Int) {
-        guard let sync, countChange(during: synchronization) else { return }
-        let copy = DeviceCopy(synchronization: synchronization, number: sync.observeDeviceCopy(), generation: pasteboard.changeCount)
+        guard self.synchronization == synchronization, let sync else { return }
+        let copy = DeviceCopy(synchronization: synchronization, number: sync.reserveDeviceCopy(),
+                              macEdit: sync.macEdit(at: pasteboard.changeCount))
+        whenConfirmed { [weak self] in self?.accept(copy, write: write) }
+    }
+
+    private func accept(_ copy: DeviceCopy, write: @escaping DevicePasteboardWrite) {
+        guard synchronization == copy.synchronization, let sync, sync.macEdit(at: pasteboard.changeCount) == copy.macEdit,
+              sync.acceptDeviceCopy(copy.number) else { return }
+        observedChanges += 1
         enqueue { [weak self] in
-            let mayReplace: @MainActor () -> Bool = { self?.mayReplaceMac(with: copy) == true }
-            guard mayReplace() else { return nil }
+            guard self?.mayReplaceMac(with: copy) == true else { return nil }
             do {
-                guard let generation = try await write(mayReplace) else { return nil }
+                let generation = try await write { [weak self] replace in
+                    guard self?.mayReplaceMac(with: copy) == true else { return nil }
+                    let generation = try replace()
+                    sync.recordAutomaticWrite(generation: generation, macEdit: copy.macEdit)
+                    return generation
+                }
+                guard let generation else { return nil }
                 return .appliedAutomatically(generation: generation)
             } catch { return .automaticTransferFailed(.get, error) }
         }
@@ -146,7 +160,7 @@ package final class NativePasteboardConnection: SimulatorPasteboard {
         // A device copy was observed later, on this device or another.
         guard sync?.isLatestDeviceCopy(copy.number) == true else { return false }
         // The Mac pasteboard changed. A Mac copy changes the count at once, but its observation reports it only later.
-        return pasteboard.changeCount == copy.generation
+        return sync?.macEdit(at: pasteboard.changeCount) == copy.macEdit
     }
 
     /// Runs `transfer` after the transfers queued before it, and reports its event while the connection is connected.
