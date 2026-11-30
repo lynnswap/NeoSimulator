@@ -818,7 +818,7 @@ extension ManagerModelTests {
         defer { window.close() }
         let searchAccessory = try #require(controller.splitViewItems[1].topAlignedAccessoryViewControllers.first)
         let search = try #require(inspectorViews(searchAccessory.view).compactMap { $0 as? BackgroundServiceSearchField }.first)
-        search.stringValue = "com.apple.searchd"
+        search.stringValue = "NewsToday2"
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
         let sharedEditor = try #require(window.fieldEditor(true, for: nil) as? NSTextView)
         sharedEditor.enabledTextCheckingTypes = NSTextCheckingResult.CheckingType.link.rawValue
@@ -843,7 +843,7 @@ extension ManagerModelTests {
                 .first { $0.accessibilityLabel() == "Service Profiles" })
         window.makeFirstResponder(table)
         #expect(first.name == "Focused")
-        #expect(search.stringValue == "com.apple.searchd")
+        #expect(search.stringValue == "NewsToday2")
         let lists = inspectorViews(controller.services.view).compactMap { $0 as? NSTableView }
         let categories = try #require(lists.first { $0.accessibilityLabel() == "Service Categories" })
         let services = try #require(lists.first { $0.accessibilityLabel() == "Services" })
@@ -859,11 +859,11 @@ extension ManagerModelTests {
             controller.view.layoutSubtreeIfNeeded()
             return [categories, services].allSatisfy { ($0.enclosingScrollView?.contentInsets.top ?? 0) > 0 }
                 && categories.numberOfRows == 1 && categories.selectedRow == 0
-                && shownServices() == ["com.apple.searchd"]
+                && shownServices() == ["com.apple.chronod"]
         }
         let filtered = try #require(controller.services.list.selectedSection?.items.first)
         try filtered.setEnabled(false)
-        #expect(first.configuration.disabledLabels == ["com.apple.searchd"])
+        #expect(first.configuration.disabledLabels == ["com.apple.chronod"])
         #expect(store.allServices.configuration.disabledLabels.isEmpty)
         search.stringValue = ""
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
@@ -893,7 +893,7 @@ extension ManagerModelTests {
             ($0 as? NSTextField)?.stringValue
         }
         #expect(refusalText.contains(reason) && refusalText.contains { $0.contains(required.label) })
-        #expect(first.configuration.disabledLabels == ["com.apple.searchd"] && requiredSwitch.state == .on)
+        #expect(first.configuration.disabledLabels == ["com.apple.chronod"] && requiredSwitch.state == .on)
         window.endSheet(refusal)
         categories.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await wait(timeout: .seconds(5)) {
@@ -922,7 +922,7 @@ extension ManagerModelTests {
         let copy = controller.model.selectedProfile
         #expect(copy.name == "Profile (1)" && copy.id != first.id)
         #expect(
-            copy.configuration == first.configuration && first.configuration.disabledLabels == ["com.apple.searchd"])
+            copy.configuration == first.configuration && first.configuration.disabledLabels == ["com.apple.chronod"])
         #expect(store.defaultProfileID == ServiceProfile.allServicesID)
         addProfile()
         #expect(controller.model.selectedProfile.name == "Profile (2)")

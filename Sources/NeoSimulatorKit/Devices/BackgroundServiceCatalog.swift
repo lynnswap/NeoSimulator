@@ -1,5 +1,6 @@
-// Ported from simslim (https://github.com/MobAI-App/simslim) at d594c230fe9ed5080189b0ce76afabda6104bae0:
+// Ported from simslim (https://github.com/MobAI-App/simslim) at ab8ce9f01951c1b13fed92bedea7919d8942f841:
 // the categories in profiles.go and the descriptions in service_descriptions.go.
+// NeoSimulator also manages fileindexerd and cksharingmanagementd.
 // Copyright (c) 2026 Interlap. MIT License; the full notice ships in App/Credits.rtf.
 // Keep labels that wedge a simulator out of this list (see BackgroundServiceCatalog.wedgingLabels).
 
@@ -10,10 +11,10 @@ extension SimulatorBackgroundServiceCategory {
             id: "widgets",
             name: "Widgets & Wallpaper",
             summary: "Home and lock screen posters, widgets, and Live Activities.",
-            consequence: "Home and Lock Screen widgets, wallpaper posters, and Live Activities stop updating.",
+            consequence: "Home and Lock Screen widgets, wallpaper posters, and Live Activities stop updating. Running widget extensions can remain until the simulator restarts.",
             services: [
                 .init("com.apple.PosterBoard", "Renders Home and Lock Screen wallpaper scenes."),
-                .init("com.apple.chronod", "Refreshes widgets and complications on schedule."),
+                .init("com.apple.chronod", "Refreshes widgets and complications, including the NewsToday2 and NewsTag widgets."),
                 .init("com.apple.liveactivitiesd", "Updates Live Activities and Dynamic Island content."),
                 // chronod runs the stock Maps widget, which retries its navd
                 // connection in a tight loop while navd is down and floods the
@@ -62,13 +63,14 @@ extension SimulatorBackgroundServiceCategory {
             id: "search",
             name: "Spotlight & Search",
             summary: "On-device Spotlight and in-Settings search services.",
-            consequence: "Spotlight and Settings search return no results, and Recents in Files and the document picker fails to load.",
+            consequence: "Spotlight and Settings search return no results, and Recents in Files and the document picker fails to load. The Spotlight app can still run.",
             services: [
                 .init("com.apple.searchd", "Coordinates system search queries."),
                 .init("com.apple.searchtoold", "Runs helper tasks for system search."),
                 .init("com.apple.spotlightknowledged", "Builds knowledge used by Spotlight results."),
                 .init("com.apple.spotlightknowledged.updater", "Refreshes Spotlight's knowledge data."),
                 .init("com.apple.corespotlightservice", "Indexes and searches app-provided content."),
+                .init("com.apple.fileindexerd", "Scans files for Spotlight search results."),
             ]),
         SimulatorBackgroundServiceCategory(
             id: "icloud",
@@ -84,6 +86,7 @@ extension SimulatorBackgroundServiceCategory {
                 .init("com.apple.amsengagementd", "Handles App Store and media engagement messages."),
                 .init("com.apple.amsondevicestoraged", "Stores Apple media-service data on the device."),
                 .init("com.apple.cloudd", "Synchronizes CloudKit databases and records."),
+                .init("com.apple.cksharingmanagementd", "Manages sharing of CloudKit records."),
                 .init("com.apple.cloudphotod", "Synchronizes the iCloud Photos library."),
                 .init("com.apple.ckdiscretionaryd", "Schedules non-urgent CloudKit transfers."),
                 .init("com.apple.cloudsettingssyncagent", "Synchronizes supported system settings through iCloud."),
@@ -281,10 +284,20 @@ extension SimulatorBackgroundServiceCategory {
                 .init("com.apple.devicecheckd", "Provides DeviceCheck and app-attestation services."),
             ]),
         SimulatorBackgroundServiceCategory(
+            id: "mdm",
+            name: "Device Management",
+            summary: "Declarative device management and managed asset services.",
+            consequence: "Declarative device management, and MDM or configuration-profile workflows that use it, will not work.",
+            services: [
+                .init("com.apple.remotemanagementd", "Applies declarative device management configurations."),
+                .init("com.apple.RemoteManagementAgent", "Applies per-user declarative management configurations."),
+                .init("com.apple.managedassetsd", "Downloads assets referenced by management declarations."),
+            ]),
+        SimulatorBackgroundServiceCategory(
             id: "other",
             name: "Other Background Services",
-            summary: "Wallet, business services, assets, and miscellaneous background daemons.",
-            consequence: "Wallet, merchant, business, asset, and miscellaneous background services are unavailable.",
+            summary: "Wallet, App Clips, business services, assets, and miscellaneous background daemons.",
+            consequence: "Wallet, App Clips, accessibility asset downloads, merchant, business, and miscellaneous background services are unavailable.",
             services: [
                 .init("com.apple.financed", "Provides Wallet transaction and finance services."),
                 .init("com.apple.passd", "Manages Wallet passes and Apple Pay state."),
@@ -300,6 +313,8 @@ extension SimulatorBackgroundServiceCategory {
                 .init("com.apple.countryd", "Determines regional availability for system features."),
                 .init("com.apple.mobileassetd", "Downloads and manages system asset packages. Kept enabled on visionOS."),
                 .init("com.apple.managedconfiguration.passcodenagd", "Enforces managed passcode requirements."),
+                .init("com.apple.accessibility.axassetsd", "Downloads accessibility assets such as speech voices."),
+                .init("com.apple.ClipServices.clipserviced", "Downloads, launches, and manages App Clips."),
             ]),
     ]
 }
