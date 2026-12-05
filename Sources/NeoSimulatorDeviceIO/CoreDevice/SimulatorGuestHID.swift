@@ -76,7 +76,7 @@ package final class GuestHIDConnection {
     private let feature: String
     private let codec: GuestHIDCodec
     /// Why the connection ended. An ended connection sends nothing.
-    private var failure: (any Error)?
+    package private(set) var failure: (any Error)?
     package var hasFailed: Bool { failure != nil }
 
     /// Activates `connection`, which has not been activated.
@@ -159,11 +159,9 @@ package final class GuestHIDConnection {
         return CoreDeviceHIDService(send: { [self] report in try post(.request, codec.send(report, to: serviceID)) },
             reset: { [self] in try post(.request, codec.resetGestureState(of: serviceID)) },
             remove: { [self] in
-                // The guest removes the services of a connection when the connection ends.
-                guard failure == nil else { return }
                 let removal = try await codec.removeService(serviceID)
                 try post(.request, removal)
-            })
+            }, isConnected: { [self] in !hasFailed })
     }
 
     /// Waits until the messages sent before have left the connection; cancelling a connection discards those it has not
@@ -185,6 +183,53 @@ package final class GuestHIDConnection {
         let reason = unsafe xpc_dictionary_get_string(event, XPC_ERROR_KEY_DESCRIPTION).map { unsafe String(cString: $0) }
         return .unavailable("guest-hid-connection",
             "The connection to the guest's \(feature) service ended: \(reason ?? "libxpc gave no reason").")
+    }
+}
+
+/// One input stream's guest connection. Its owner serializes input and discards its services when the session ends.
+@MainActor
+package final class GuestHIDStream {
+    /// Work already assigned to a session can still observe its failure after the stream drops the connection.
+    @MainActor
+    package final class Session {
+        fileprivate let guest: SimulatorGuestHID
+        fileprivate let feature: String
+        package fileprivate(set) var connection: GuestHIDConnection?
+        fileprivate var endedWith: (any Error)?
+        package var failure: (any Error)? { endedWith ?? connection?.failure }
+
+        fileprivate init(guest: SimulatorGuestHID, feature: String, connection: GuestHIDConnection? = nil) {
+            self.guest = guest
+            self.feature = feature
+            self.connection = connection
+        }
+
+        package func connect() async throws -> GuestHIDConnection {
+            if let failure { throw failure }
+            if let connection { return connection }
+            let connected = try await guest.connection(to: feature)
+            connection = connected
+            return connected
+        }
+
+        package func createService(_ descriptor: NativeSwiftValue) async throws -> CoreDeviceHIDService {
+            try await connect().createService(descriptor)
+        }
+    }
+
+    package private(set) var session: Session
+
+    package init(guest: SimulatorGuestHID, feature: String) async throws {
+        session = Session(guest: guest, feature: feature, connection: try await guest.connection(to: feature))
+    }
+
+    /// Retires a failed session. The next input that uses the new session opens its connection.
+    package func discardFailedConnection() -> Bool {
+        guard let failure = session.failure else { return false }
+        session.endedWith = failure
+        session.connection = nil
+        session = Session(guest: session.guest, feature: session.feature)
+        return true
     }
 }
 

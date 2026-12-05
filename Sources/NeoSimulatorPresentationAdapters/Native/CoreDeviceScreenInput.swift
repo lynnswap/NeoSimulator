@@ -297,6 +297,7 @@ package final class NativeTrackpadGestures {
     package typealias Service = (service: CoreDeviceHIDService, translator: CoreDeviceEventReports.Translator)
 
     private let makeTransport: @MainActor () async throws -> any NativeTrackpadTransport
+    private let guest: GuestHIDStream?
     private var transport: (any NativeTrackpadTransport)?
     /// Guest services by Mac sender ID; zero is the shared touchscreen gesture service.
     private var services: [UInt64: Service] = [:]
@@ -308,7 +309,8 @@ package final class NativeTrackpadGestures {
     private var isStopped = false
 
     /// `transport` is prepared with the first gesture.
-    package init(transport: @escaping @MainActor () async throws -> any NativeTrackpadTransport) {
+    package init(guest: GuestHIDStream? = nil, transport: @escaping @MainActor () async throws -> any NativeTrackpadTransport) {
+        self.guest = guest
         makeTransport = transport
     }
 
@@ -377,6 +379,8 @@ package final class NativeTrackpadGestures {
     /// A pointer with no local HID service uses the shared service; gestures require a local sender.
     package func service(sending event: NSEvent, isPointerEvent: Bool) async throws -> Service? {
         guard !isStopped else { throw RemoteScreenError.unavailable("remote-gesture-input", "The device's gesture input has stopped.") }
+        discardFailedGuestServices()
+        defer { discardFailedGuestServices() }
         let generation = self.generation
         let transport: any NativeTrackpadTransport
         if let prepared = self.transport { transport = prepared } else {
@@ -443,6 +447,7 @@ package final class NativeTrackpadGestures {
 
     /// Ends the gestures each service holds on the device, as Device Hub's HID reset does for each of its services.
     package func resetGestures() throws {
+        guard guest?.session.failure == nil else { return }
         var failures: [String] = []
         for (_, service) in services.sorted(by: { $0.key < $1.key }) {
             do { try service.service.resetGestures() } catch { failures.append(error.localizedDescription) }
@@ -457,9 +462,14 @@ package final class NativeTrackpadGestures {
         generation += 1
     }
 
+    private func discardFailedGuestServices() {
+        if guest?.discardFailedConnection() == true { discardServices() }
+    }
+
     /// Removes the services; later gestures create none. A service that could not be removed is retried by the next stop.
     package func stop() async throws {
         isStopped = true
+        discardFailedGuestServices()
         let stopping = services
         services = [:]
         var failures: [String] = []
@@ -638,9 +648,9 @@ package final class NativeDeviceTrackpad {
     /// Connects to the guest's UniversalHID service of a simulator in any device set. A trackpad's guest service is
     /// created with its first event over the screen; connecting sends the guest nothing.
     package static func connect(guest: SimulatorGuestHID, touchscreen: NativeDeviceScreenInput? = nil) async throws -> NativeDeviceTrackpad {
-        let connection = try await guest.connection(to: CoreDeviceScreenInput.universalHIDFeature)
-        let transport = try await CoreDeviceTrackpadTransport(runtime: .shared) { try await connection.createService($0) }
-        return NativeDeviceTrackpad(gestures: NativeTrackpadGestures { transport }, touchscreen: touchscreen)
+        let stream = try await GuestHIDStream(guest: guest, feature: CoreDeviceScreenInput.universalHIDFeature)
+        let transport = try await CoreDeviceTrackpadTransport(runtime: .shared) { try await stream.session.createService($0) }
+        return NativeDeviceTrackpad(gestures: NativeTrackpadGestures(guest: stream) { transport }, touchscreen: touchscreen)
     }
 
     package init(gestures: NativeTrackpadGestures? = nil, touchscreen: NativeDeviceScreenInput? = nil) {

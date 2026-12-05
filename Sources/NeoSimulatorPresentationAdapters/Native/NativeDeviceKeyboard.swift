@@ -13,6 +13,7 @@ package final class NativeDeviceKeyboard {
     /// Receives failures of input that was already accepted, such as a keyboard service that could not be created.
     package var onFailure: (any Error) -> Void = { _ in }
     private let transport: any NativeKeyboardTransport
+    private let guest: GuestHIDStream?
     /// Mac keyboards by the registry ID of their HID service.
     private var keyboards: [UInt64: any NativeKeyboardService] = [:]
     /// Senders that are not Mac HID services, such as other processes' event sources. Their input counts as synthesized.
@@ -44,14 +45,13 @@ package final class NativeDeviceKeyboard {
     /// services reach for a default-set simulator. A keyboard's guest service is created with its first report;
     /// connecting sends the guest nothing.
     package static func connect(guest: SimulatorGuestHID) async throws -> NativeDeviceKeyboard {
-        let connection = try await guest.connection(to: CoreDeviceScreenInput.universalHIDFeature)
-        return NativeDeviceKeyboard(transport: try await CoreDeviceKeyboardTransport(runtime: .shared) {
-            try await connection.createService($0)
-        })
+        let stream = try await GuestHIDStream(guest: guest, feature: CoreDeviceScreenInput.universalHIDFeature)
+        return NativeDeviceKeyboard(transport: try await CoreDeviceKeyboardTransport(guest: stream), guest: stream)
     }
 
-    package init(transport: any NativeKeyboardTransport) {
+    package init(transport: any NativeKeyboardTransport, guest: GuestHIDStream? = nil) {
         self.transport = transport
+        self.guest = guest
     }
 
     isolated deinit {
@@ -86,6 +86,7 @@ package final class NativeDeviceKeyboard {
     package func handle(_ event: NSEvent) {
         guard !isStopped, [.keyDown, .keyUp, .flagsChanged].contains(event.type),
               event.type != .keyDown || !event.isARepeat else { return }
+        discardFailedGuestServices()
         let targets: [any NativeKeyboardService]
         // A release sent to every keyboard is for whichever one holds the key, so no keyboard presses a key for it.
         var releasesForEveryKeyboard = false
@@ -103,7 +104,7 @@ package final class NativeDeviceKeyboard {
                 if let mainKeyboard {
                     // The Mac keyboard now owns the input. Removing the main keyboard releases what it held.
                     self.mainKeyboard = nil
-                    enqueue { [weak self] in
+                    enqueueInput { [weak self] in
                         do { try await mainKeyboard.stop() } catch { self?.unremoved.append(mainKeyboard); self?.onFailure(error) }
                     }
                 }
@@ -126,7 +127,7 @@ package final class NativeDeviceKeyboard {
         } catch { onFailure(error); return }
         let heldModifiers = startsAlone ? Self.modifierChange(holding: event) : nil
         for keyboard in targets {
-            enqueue { [weak self] in
+            enqueueInput { [weak self] in
                 do {
                     if let heldModifiers { try await keyboard.send(heldModifiers) }
                     // The keyboard's keys are read after its earlier input has been translated.
@@ -139,7 +140,7 @@ package final class NativeDeviceKeyboard {
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         for keyboard in others {
-            enqueue { [weak self] in
+            enqueueInput { [weak self] in
                 // The keyboard's modifiers are read after its earlier input has been translated.
                 guard !keyboard.modifierFlags.isSubset(of: flags),
                       let release = Self.modifierChange(to: keyboard.modifierFlags.intersection(flags), at: event) else { return }
@@ -155,10 +156,11 @@ package final class NativeDeviceKeyboard {
         guard !isStopped else {
             throw RemoteScreenError.unavailable("native-keyboard", "The device's keyboard input has stopped.")
         }
+        discardFailedGuestServices()
         // The keyboard is the typing's from now on, so a removal that follows the typing finds it.
         let keyboard = try typingKeyboard ?? transport.makeMainKeyboard()
         typingKeyboard = keyboard
-        try await enqueue { [weak self] in
+        try await enqueueInput { [weak self] in
             do {
                 for key in keys {
                     let flags: NSEvent.ModifierFlags = key.shift ? .shift : []
@@ -192,11 +194,13 @@ package final class NativeDeviceKeyboard {
     /// Removes every keyboard service so the guest no longer reports a connected hardware keyboard; later input
     /// creates them again with released keys. A service that could not be removed is retried by the next removal.
     package func removeServices() async throws {
+        discardFailedGuestServices()
         let detached = allKeyboards + (typingKeyboard.map { [$0] } ?? [])
         keyboards = [:]
         mainKeyboard = nil
         typingKeyboard = nil
         try await enqueue { [weak self] in
+            defer { self?.discardFailedGuestServices() }
             // Earlier removals, such as a replaced main keyboard's, have finished, so their failures are retried here.
             let removing = (self?.unremoved ?? []) + detached
             self?.unremoved = []
@@ -223,14 +227,34 @@ package final class NativeDeviceKeyboard {
     /// Sends each keyboard a key-up for every key it holds. The guest services remain, so the guest keeps its
     /// hardware keyboards, and the observers translate the key-ups, so later reports no longer carry the keys.
     private func releaseKeys() {
+        discardFailedGuestServices()
         for keyboard in allKeyboards {
-            enqueue { [weak self] in
+            enqueueInput { [weak self] in
                 // The keyboard's keys are read after its earlier input has been translated.
                 for keyCode in keyboard.heldKeyCodes.sorted() {
                     guard let release = Self.keyUp(keyCode) else { continue }
                     do { try await keyboard.send(release) } catch { self?.onFailure(error) }
                 }
             }
+        }
+    }
+
+    private func discardFailedGuestServices() {
+        guard guest?.discardFailedConnection() == true else { return }
+        keyboards.removeAll()
+        mainKeyboard = nil
+        typingKeyboard = nil
+        unremoved.removeAll()
+    }
+
+    @discardableResult
+    private func enqueueInput(_ operation: @escaping @MainActor () async throws -> Void) -> Task<Void, any Error> {
+        let session = guest?.session
+        return enqueue { [weak self] in
+            defer { self?.discardFailedGuestServices() }
+            // The targets were chosen on arrival. An old session's input must not reach its replacement.
+            if let failure = session?.failure { throw failure }
+            try await operation()
         }
     }
 
@@ -327,29 +351,34 @@ package protocol NativeKeyboardService: AnyObject {
 
 @MainActor
 package final class CoreDeviceKeyboardTransport: NativeKeyboardTransport {
+    private typealias ServiceFactory = @MainActor (NativeSwiftValue) async throws -> CoreDeviceHIDService
     private let bindings: NativeKeyboardBindings
-    /// Creates the guest service that a CoreDevice `HIDServiceDescriptor` describes.
-    private let createService: @MainActor (NativeSwiftValue) async throws -> CoreDeviceHIDService
+    /// Binds a keyboard to the session that will create its service.
+    private let serviceFactory: @MainActor () -> ServiceFactory
 
-    package init(runtime: ABIRuntime, createService: @escaping @MainActor (NativeSwiftValue) async throws -> CoreDeviceHIDService) async throws {
+    private init(runtime: ABIRuntime, serviceFactory: @escaping @MainActor () -> ServiceFactory) async throws {
         bindings = try await runtime.prepare { try await NativeKeyboardBindings(runtime: $0) }
-        self.createService = createService
+        self.serviceFactory = serviceFactory
     }
 
     package convenience init(remote: CoreDeviceRemoteScreenDevice) async throws {
-        try await self.init(runtime: remote.runtime) { try await CoreDeviceHIDService.connect(remote: remote, descriptor: $0) }
+        try await self.init(runtime: remote.runtime) { { try await CoreDeviceHIDService.connect(remote: remote, descriptor: $0) } }
+    }
+
+    fileprivate convenience init(guest: GuestHIDStream) async throws {
+        try await self.init(runtime: .shared) { guest.session.createService }
     }
 
     package func sender(of event: NSEvent) throws -> UInt64 { try bindings.lookup.sender(of: event) }
 
     package func makeKeyboard(forSender sender: UInt64) throws -> (any NativeKeyboardService)? {
         guard let properties = try bindings.lookup.properties(ofHIDService: sender) else { return nil }
-        return try CoreDeviceKeyboardService(createService: createService, source: "Mac HID service 0x\(String(sender, radix: 16))",
+        return try CoreDeviceKeyboardService(createService: serviceFactory(), source: "Mac HID service 0x\(String(sender, radix: 16))",
             descriptor: bindings.descriptor(serviceID: sender, properties: properties), bindings: bindings)
     }
 
     package func makeMainKeyboard() throws -> any NativeKeyboardService {
-        try CoreDeviceKeyboardService(createService: createService, source: "synthesized input",
+        try CoreDeviceKeyboardService(createService: serviceFactory(), source: "synthesized input",
             descriptor: bindings.mainKeyboardDescriptor(), bindings: bindings)
     }
 }

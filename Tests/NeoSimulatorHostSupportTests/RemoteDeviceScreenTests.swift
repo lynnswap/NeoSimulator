@@ -2347,6 +2347,76 @@ struct RemoteDeviceScreenTests {
         #expect(received.count == 8 && zip(received, expected).allSatisfy { xpc_equal($0, $1) })
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func guestTouchesReconnectAfterTheDigitizerConnectionEnds(contactIdentities: Bool) async throws {
+        let runtime = ABIRuntime.shared
+        let peers = GuestHIDPeerFixture()
+        let codec = try await GuestHIDCodec(runtime: runtime)
+        let wire = try UniversalHIDFixtureMessages(runtime: runtime)
+        peers.reply = { _, reply in try wire.create(reply, id: 7) }
+        let input = try await GuestScreenInput(guest: SimulatorGuestHID(codec: codec, connect: peers.connect),
+                                               contactIdentities: contactIdentities)
+        let feature = try #require(peers.lookUps.first)
+        let initialCount = contactIdentities ? 2 : 1
+        let oldPoint = CGPoint(x: 0.2, y: 0.2)
+        try await input.send(.touch(oldPoint, CGPoint(x: 0.4, y: 0.4), .began, .none))
+        _ = await peers.messages(to: feature, count: initialCount)
+        peers.endConnections()
+
+        let point = CGPoint(x: 0.5, y: 0.6)
+        // XPC delivers the connection error asynchronously.
+        try await waitUntil {
+            try? await input.send(.touch(point, nil, .began, .none))
+            return peers.lookUps.count == 2
+        }
+        let messages = await peers.messages(to: feature, count: initialCount * 2)
+        let expected: xpc_object_t
+        if contactIdentities {
+            let idType = try await runtime.resolve(.swift(.type("CoreDevice.HIDServiceID")))
+            let id = try await unsafe idType.resolve(.swift(.staticGetter("mainTouchscreen", as: (() -> NativeSwiftValue).self,
+                valueABIs: [idType: try .opaque(named: idType.name)]))).unsafeInvoke()
+            let reports = try await CoreDeviceDigitizerReports(runtime: runtime)
+            let report = try reports.make(point: point, second: nil, phase: .began, edge: .none)
+            expected = try codec.message(.request, to: feature, payload: codec.send(report, to: id))
+        } else {
+            let events = try IndigoFixtureEvents(runtime: runtime)
+            expected = try codec.message(.digitizerEvent, to: feature, payload: events.touch(point, nil, "start", edge: "none"))
+        }
+        #expect(peers.lookUps == [feature, feature])
+        #expect(xpc_equal(messages[initialCount * 2 - 1], expected))
+        try await input.stop()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func guestTrackpadRecreatesItsCachedServiceAfterTheConnectionEnds() async throws {
+        let runtime = ABIRuntime.shared
+        let peers = GuestHIDPeerFixture()
+        let codec = try await GuestHIDCodec(runtime: runtime)
+        let wire = try UniversalHIDFixtureMessages(runtime: runtime)
+        let feature = CoreDeviceScreenInput.universalHIDFeature
+        peers.reply = { [unowned peers] _, reply in try wire.create(reply, id: peers.lookUps.count == 1 ? 7 : 8) }
+        let trackpad = try await NativeDeviceTrackpad.connect(guest: SimulatorGuestHID(codec: codec, connect: peers.connect))
+        let movement = try mouseMovement(sender: nil)
+        let transform = CGAffineTransform(scaleX: 1 / 400, y: 1 / 600)
+        let bindings = try await NativeTrackpadBindings(runtime: runtime)
+        let translator = try bindings.makeTranslator()
+        let reports = try translator.reports(for: movement, coordinateTransform: transform)
+        try #require(!reports.isEmpty)
+        trackpad.handle(movement, coordinateTransform: transform)
+        _ = await peers.messages(to: feature, count: 1 + reports.count)
+        peers.endConnections()
+
+        try await waitUntil {
+            trackpad.handle(movement, coordinateTransform: transform)
+            return peers.lookUps.count == 2
+        }
+        let expected = try reports.map { try codec.message(.request, to: feature, payload: wire.send($0.value, to: 8)) }
+        let messages = await peers.messages(to: feature, count: 2 * (1 + expected.count))
+        #expect(peers.lookUps == [feature, feature])
+        #expect(zip(messages.dropFirst(2 + expected.count), expected).allSatisfy { xpc_equal($0, $1) })
+        try await trackpad.stop()
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func guestKeyboardCreatesItsServiceWithCoreDevicesRequestsAndRetriesOneThatTheGuestRefused() async throws {
         let runtime = ABIRuntime.shared
@@ -2386,6 +2456,45 @@ struct RemoteDeviceScreenTests {
         let messages = await peers.messages(to: universalHID, count: expected.count)
         withExtendedLifetime(keyboard) {}
         #expect(messages.count == expected.count && zip(messages, expected).allSatisfy { xpc_equal($0, $1) })
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func guestKeyboardReconnectsOnTheNextPressAfterServiceCreationTimesOut() async throws {
+        let runtime = ABIRuntime.shared
+        let peers = GuestHIDPeerFixture()
+        let codec = try await GuestHIDCodec(runtime: runtime)
+        let wire = try UniversalHIDFixtureMessages(runtime: runtime)
+        let universalHID = CoreDeviceScreenInput.universalHIDFeature
+        let keyboard = try await NativeDeviceKeyboard.connect(guest: SimulatorGuestHID(codec: codec, connect: peers.connect))
+        let firstPress = try CoreDeviceEventReports.sampleKey(.keyDown)
+        let nextPress = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 2,
+            windowNumber: 0, context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: false,
+            keyCode: UInt16(kVK_ANSI_B)))
+
+        peers.holdsReplies = true
+        let failure: any Error = await withCheckedContinuation { completion in
+            keyboard.onFailure = { completion.resume(returning: $0) }
+            keyboard.handle(firstPress)
+        }
+        #expect((failure as? DeviceIOError)?.identifier == "guest-service-timeout")
+
+        peers.holdsReplies = false
+        peers.reply = { _, reply in try wire.create(reply, id: 7) }
+        keyboard.onFailure = { Issue.record($0) }
+        keyboard.handle(nextPress)
+        try await keyboard.removeServices()
+        try #require(peers.lookUps == [universalHID, universalHID])
+
+        let bindings = try await NativeKeyboardBindings(runtime: runtime)
+        let translator = try bindings.makeTranslator()
+        let reports = try translator.reports(for: nextPress)
+        try #require(!reports.isEmpty)
+        let expected = try reports.map { try codec.message(.request, to: universalHID, payload: wire.send($0.value, to: 7)) }
+        // Two create requests precede the next press's reports.
+        let messages = await peers.messages(to: universalHID, count: 2 + expected.count)
+        let sent = messages.dropFirst(2).prefix(expected.count)
+        #expect(zip(sent, expected).allSatisfy { xpc_equal($0, $1) })
+        withExtendedLifetime(keyboard) {}
     }
 
     /// The guest's route through its own ports, on a device's real channel. A lookup that the channel holds fails the
