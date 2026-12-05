@@ -150,20 +150,8 @@ extension ManagerModelTests {
 
     @Test func aPhysicalScreenMenuStopsSharingAndThenOffersViewScreen() async throws {
         _ = NSApplication.shared
-        let data = try JSONSerialization.data(withJSONObject: [
-            "result": [
-                "devices": [
-                    [
-                        "identifier": "remote",
-                        "properties": [
-                            "hardware": ["fidelity": "physical"], "state": ["name": "Remote"],
-                            "connection": ["state": "connected"],
-                        ],
-                    ]
-                ]
-            ]
-        ])
-        let device = InventoryDevice.remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote", reality: "physical",
+            reportedName: "Remote", connectionState: "connected"))
         let manager = SimulatorManagerModel(source: ManagerModelSource(devices: [device]))
         manager.registry.stopReading()
         await manager.refresh()
@@ -188,20 +176,8 @@ extension ManagerModelTests {
     }
 
     @Test func aPairedPhysicalScreenCanPrepareDeveloperServicesBeforeAdvertisingScreenSupport() async throws {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "result": [
-                "devices": [
-                    [
-                        "identifier": "remote",
-                        "properties": [
-                            "hardware": ["fidelity": "physical"], "state": ["name": "Remote"],
-                            "connection": ["state": "disconnected"],
-                        ],
-                    ]
-                ]
-            ]
-        ])
-        let device = InventoryDevice.remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote", reality: "physical",
+            reportedName: "Remote", connectionState: "disconnected"))
         let manager = SimulatorManagerModel(source: ManagerModelSource(devices: [device]))
         manager.registry.stopReading()
         await manager.refresh()
@@ -269,7 +245,7 @@ extension ManagerModelTests {
             .simulator(SimulatorHostDevice(identifier: "unavailable", name: "Unavailable Device", descriptiveName: "Unavailable",
                 runtimeIdentifier: "duo-ios", runtimeName: "iOS 27.2", productFamily: "", state: "Shutdown",
                 deviceTypeIdentifier: duo, isAvailable: false)),
-            .remote(CoreDeviceDevice(identifier: "physical", udid: nil, kind: .physical, name: "Desk Phone", reportedName: "Desk Phone",
+            .remote(CoreDeviceDevice(identifier: "physical", udid: nil, reality: "physical", name: "Desk Phone", reportedName: "Desk Phone",
                 modelIdentifier: "iPhone19,4", modelName: "iPhone Duo", cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil,
                 osBuildUpdate: nil, connectionState: "connected", pairingState: "paired", transportType: nil, bootState: "booted",
                 preparednessState: nil, capabilities: [], lastConnectedAt: nil, visibilityClass: nil)),
@@ -304,26 +280,19 @@ extension ManagerModelTests {
     }
 
     @Test func sidebarAvailabilityUsesRetainedCoreDeviceClassification() throws {
-        let data = Data(#"""
-        {"result":{"devices":[
-          {"identifier":"connecting","properties":{"hardware":{"fidelity":"physical"},
-            "state":{"name":"Connecting"},"connection":{"state":"connecting"}}},
-          {"identifier":"boot","properties":{"hardware":{"fidelity":"virtual"},
-            "connection":{"state":"unavailable"}},
-            "capabilities":[{"featureIdentifier":"com.apple.dt.coredevice.device.boot"}]},
-          {"identifier":"resume","properties":{"hardware":{"fidelity":"virtual"},
-            "connection":{"state":"unavailable"}},
-            "capabilities":[{"featureIdentifier":"com.apple.dt.coredevice.virtualmachineplugin.resumeFromPause"}]},
-          {"identifier":"provisioning","properties":{"hardware":{"fidelity":"physical"},
-            "state":{"visibilityClass":"devicesBeingProvisioned"},"connection":{"state":"unavailable"}}},
-          {"identifier":"unavailable","properties":{"hardware":{"fidelity":"physical"},
-            "connection":{"state":"unavailable"}}},
-          {"identifier":"future","properties":{"hardware":{"fidelity":"physical"},
-            "connection":{"state":"future-state"}}},
-          {"identifier":"missing","properties":{"hardware":{"fidelity":"physical"}}}
-        ]}}
-        """#.utf8)
-        let devices = try CoreDeviceInventoryDecoder.decode(data).map(InventoryDevice.remote)
+        let devices = [
+            CoreDeviceDevice(identifier: "connecting", reality: "physical", reportedName: "Connecting",
+                connectionState: "connecting"),
+            CoreDeviceDevice(identifier: "boot", reality: "virtual", connectionState: "unavailable",
+                capabilities: ["com.apple.dt.coredevice.device.boot"]),
+            CoreDeviceDevice(identifier: "resume", reality: "virtual", connectionState: "unavailable",
+                capabilities: ["com.apple.dt.coredevice.virtualmachineplugin.resumeFromPause"]),
+            CoreDeviceDevice(identifier: "provisioning", reality: "physical", connectionState: "unavailable",
+                visibilityClass: "devicesBeingProvisioned"),
+            CoreDeviceDevice(identifier: "unavailable", reality: "physical", connectionState: "unavailable"),
+            CoreDeviceDevice(identifier: "future", reality: "physical", connectionState: "future-state"),
+            CoreDeviceDevice(identifier: "missing", reality: "physical")
+        ].map(InventoryDevice.remote)
         let grouped = DeviceBrowserPresentation(devices: devices, sortOrder: .availability)
         #expect(Set(grouped.sections.first?.devices.map(\.id) ?? []) ==
             Set(["connecting", "boot", "resume", "provisioning"].map(DeviceInventoryID.coreDevice)))
@@ -399,7 +368,7 @@ extension ManagerModelTests {
 
     @Test func screenSourceCommandReachesTheRemoteScreenInEitherWindow() async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}}]}}"#.utf8))
+        let devices = [CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A")]
         let a = try #require(devices.first)
         let aID = DeviceInventoryID.coreDevice(a.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -462,7 +431,10 @@ extension ManagerModelTests {
     @Test(arguments: [false, true])
     func queuedRemoteOpenPreservesNewerSelectionOrCompact(_ selectsAnotherDevice: Bool) async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let aID = DeviceInventoryID.coreDevice(a.identifier), bID = DeviceInventoryID.coreDevice(b.identifier)
         let source = ManagerModelSource(devices: devices.map(InventoryDevice.remote))
@@ -517,7 +489,7 @@ extension ManagerModelTests {
 
     @Test func liveRemoteScreenChangesReachTheToolbarAndClosingReturnsThePaneToThePreview() async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}}]}}"#.utf8))
+        let devices = [CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A")]
         let a = try #require(devices.first)
         let aID = DeviceInventoryID.coreDevice(a.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -582,7 +554,9 @@ extension ManagerModelTests {
     }
 
     @Test func aFailedCoreDeviceReadKeepsWhatItAddedToASimulator() async throws {
-        let record = try #require(try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"SIM","properties":{"hardware":{"fidelity":"simulated","udid":"same-udid"},"state":{"name":"Test Phone"},"connection":{"state":"connected"}},"capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.companiondevicepairing"}]}]}}"#.utf8)).first)
+        let record = CoreDeviceDevice(identifier: "SIM", udid: "same-udid", reality: "simulated", reportedName: "Test Phone",
+            connectionState: "connected",
+            capabilities: ["com.apple.coredevice.feature.companiondevicepairing"])
         guard case .simulator(let phone) = simulator() else { throw ManagerModelSource.Failure.unavailable }
         let owner = URL(fileURLWithPath: "/Owner.app")
         let known = InventoryDevice.simulator(phone.inventoryCopy(ownerXcodeURL: owner, coreDevice: record))
@@ -600,7 +574,7 @@ extension ManagerModelTests {
 
     @Test func remoteDuoResolvesInstalledArtworkWithoutOpeningAScreen() async {
         let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote-duo", udid: nil,
-            kind: .physical, name: "Duo", reportedName: "Duo", modelIdentifier: "iPhone19,4", modelName: "iPhone Duo", cpuType: nil,
+            reality: "physical", name: "Duo", reportedName: "Duo", modelIdentifier: "iPhone19,4", modelName: "iPhone Duo", cpuType: nil,
             platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil, connectionState: "connected",
             pairingState: "paired", transportType: nil, bootState: "booted", preparednessState: nil, capabilities: [],
             lastConnectedAt: nil, visibilityClass: nil))
@@ -619,7 +593,7 @@ extension ManagerModelTests {
 
     @Test func remoteInfoUsesAvailablePropertiesWithoutSubstitutingItsCommandIDForUDID() async throws {
         let remote = CoreDeviceDevice(identifier: "command-id", udid: nil,
-            kind: .physical, name: "Known Phone", reportedName: "Known Phone", modelIdentifier: "iPhone19,2", modelName: "iPhone 18 Pro", cpuType: nil,
+            reality: "physical", name: "Known Phone", reportedName: "Known Phone", modelIdentifier: "iPhone19,2", modelName: "iPhone 18 Pro", cpuType: nil,
             platform: "iOS", osVersion: "27.1", osBuild: nil, osBuildUpdate: nil, connectionState: "connected",
             pairingState: "paired", transportType: nil, bootState: "booted", preparednessState: nil, capabilities: [],
             lastConnectedAt: nil, visibilityClass: nil)

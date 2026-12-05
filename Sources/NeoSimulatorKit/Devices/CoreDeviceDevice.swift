@@ -1,4 +1,5 @@
 import Foundation
+import NeoSimulatorDeviceIO
 
 /// The fields of CoreDevice's typed `BuildUpdate` that its native ordering compares.
 ///
@@ -50,7 +51,7 @@ package struct CoreDeviceBuildUpdate: Comparable, Sendable {
     }
 }
 
-/// A CoreDevice record from `properties`, without the deprecated parallel JSON fields.
+/// The CoreDevice data used by NeoSimulator's inventory.
 package struct CoreDeviceDevice: Equatable, Sendable {
     /// The Mach CPU identifiers reported by the device's hardware properties.
     package struct CPUType: Equatable, Sendable {
@@ -86,16 +87,20 @@ package struct CoreDeviceDevice: Equatable, Sendable {
     package let lastConnectedAt: Date?
     package let visibilityClass: String?
 
-    /// The hardware reality represented by the classification, including unrecognized raw values.
-    package init(identifier: String, udid: String?, kind: DeviceInventoryKind, name: String, reportedName: String?,
-         modelIdentifier: String?, modelName: String?, cpuType: CPUType?, platform: String?, osVersion: String?,
-         osBuild: String?, osBuildUpdate: CoreDeviceBuildUpdate?, connectionState: String?, pairingState: String?,
-         transportType: String?, bootState: String?, preparednessState: Int?, capabilities: Set<String>,
-         lastConnectedAt: Date?, visibilityClass: String?) {
+    package init(identifier: String, udid: String? = nil, reality: String, name: String? = nil, reportedName: String? = nil,
+         modelIdentifier: String? = nil, modelName: String? = nil, cpuType: CPUType? = nil, platform: String? = nil,
+         osVersion: String? = nil, osBuild: String? = nil, osBuildUpdate: CoreDeviceBuildUpdate? = nil,
+         connectionState: String? = nil, pairingState: String? = nil, transportType: String? = nil, bootState: String? = nil,
+         preparednessState: Int? = nil, capabilities: Set<String> = [], lastConnectedAt: Date? = nil, visibilityClass: String? = nil) {
         self.identifier = identifier
         self.udid = udid
-        self.kind = kind
-        self.name = name
+        kind = switch reality {
+        case "simulated": .simulator
+        case "physical": .physical
+        case "virtual": .virtualMachine
+        default: .other(reality)
+        }
+        self.name = name ?? reportedName ?? modelName ?? modelIdentifier ?? identifier
         self.reportedName = reportedName
         self.modelIdentifier = modelIdentifier
         self.modelName = modelName
@@ -112,6 +117,19 @@ package struct CoreDeviceDevice: Equatable, Sendable {
         self.capabilities = capabilities
         self.lastConnectedAt = lastConnectedAt
         self.visibilityClass = visibilityClass
+    }
+
+    init(_ record: CoreDeviceInventoryRecord) {
+        self.init(identifier: record.identifier, udid: record.udid, reality: record.reality,
+            reportedName: record.reportedName, modelIdentifier: record.modelIdentifier, modelName: record.modelName,
+            cpuType: record.cpuType.map { .init(type: $0.type, subtype: $0.subtype) },
+            platform: record.platform, osVersion: record.osVersion, osBuild: record.osBuild,
+            osBuildUpdate: record.osBuildUpdate.flatMap {
+                CoreDeviceBuildUpdate(trainProgram: $0.trainProgram, revisionComponents: $0.revisionComponents,
+                    revisionExtraString: $0.revisionExtraString, factoryIdentifier: $0.factoryIdentifier)
+            }, connectionState: record.connectionState, pairingState: record.pairingState, transportType: record.transportType,
+            bootState: record.bootState, preparednessState: record.preparednessState, capabilities: record.capabilities,
+            lastConnectedAt: record.lastConnectedAt, visibilityClass: record.visibilityClass)
     }
 
     package var reality: String {

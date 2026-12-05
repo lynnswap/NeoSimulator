@@ -263,8 +263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             observation = DeviceInventoryObservation()
             inventoryObservation = observation
             observation.onReady = { [weak self] in self?.model.inventoryObservationRecovered() }
-            observation.onChange = { [weak self] in
-                Task { await self?.model.refreshRemoteInventory() }
+            observation.onChange = { [weak self] snapshot in
+                await self?.model.refreshRemoteInventory(snapshot: snapshot)
             }
             observation.onError = { [weak self] error in
                 self?.model.inventoryObservationFailed(error)

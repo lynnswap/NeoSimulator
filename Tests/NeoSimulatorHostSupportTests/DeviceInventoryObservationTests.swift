@@ -8,34 +8,44 @@ import Testing
 
 @MainActor
 @Suite struct DeviceInventoryObservationTests {
-    @Test func connectionChangesReloadTheInventoryAndStopDrainsObservation() async throws {
+    @Test(.timeLimit(.minutes(1))) func connectionChangesPublishTheirInventoryAndStopDrainsObservation() async throws {
         let source = TestInventoryChanges()
         let observation = DeviceInventoryObservation(source: source)
-        var changes = 0
-        var changed: CheckedContinuation<Void, Never>?
-        observation.onChange = {
-            changes += 1
-            changed?.resume()
-            changed = nil
-        }
+        let phone = TestInventoryChanges.Member(.init(identifier: "phone", udid: "sim-udid", reality: "simulated"))
+        let vm = TestInventoryChanges.Member(.init(identifier: "vm", reality: "virtual"))
+        let (changes, changed) = AsyncStream<DeviceInventorySnapshot>.makeStream()
+        observation.onChange = { changed.yield($0) }
+        var iterator = changes.makeAsyncIterator()
         try await observation.start()
-        for event in [true, false] {
-            await withCheckedContinuation { continuation in
-                changed = continuation
-                source.events.yield(event)
-            }
-        }
-        #expect(changes == 3)
+        #expect(await iterator.next()?.devices == [])
+        source.events.yield(["phone": phone.member, "vm": vm.member])
+        let listed = await iterator.next()
+        #expect(listed?.devices.map(\.id) == [.coreDevice("vm")])
+        #expect(listed?.simulatorMetadata?["sim-udid"]?.capabilities == [])
+        phone.record = .init(identifier: "phone", udid: "sim-udid", reality: "simulated", capabilities: ["shutdown"])
+        phone.events.yield(())
+        let updated = await iterator.next()
+        #expect(updated?.simulatorMetadata?["sim-udid"]?.capabilities == ["shutdown"])
+        #expect(updated?.devices == listed?.devices)
+        #expect(vm.reads == 1)
+        source.events.yield(["vm": vm.member])
+        #expect(await iterator.next()?.simulatorMetadata?.isEmpty == true)
+        #expect(phone.finished)
         await observation.stop()
-        #expect(source.finished)
-        source.events.yield(true)
-        #expect(changes == 3)
+        #expect(source.finished && vm.finished)
+        source.events.yield(["phone": phone.member])
+        vm.events.yield(())
+        changed.finish()
+        #expect(await iterator.next() == nil)
         await observation.stop()
     }
 
-    @Test func streamFailureReachesTheCallerWithoutReplacingTheError() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func streamFailureReachesTheCallerWithoutReplacingTheError(deviceStream: Bool) async throws {
         let source = TestInventoryChanges()
         let observation = DeviceInventoryObservation(source: source)
+        let phone = TestInventoryChanges.Member(.init(identifier: "phone", reality: "physical"))
+        if deviceStream { source.events.yield(["phone": phone.member]) }
         let failure = InventoryStreamFailure.disconnected("service interrupted")
         var ready = false
         observation.onReady = { ready = true }
@@ -43,25 +53,46 @@ import Testing
         #expect(ready)
         let received: any Error = await withCheckedContinuation { continuation in
             observation.onError = { continuation.resume(returning: $0) }
-            source.events.finish(throwing: failure)
+            if deviceStream { phone.events.finish(throwing: failure) }
+            else { source.events.finish(throwing: failure) }
         }
         #expect(received as? InventoryStreamFailure == failure)
         await observation.stop()
         #expect(source.finished)
     }
 
-    @Test func streamEndingWithoutCancellationReportsObservationFailure() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func streamEndingWithoutCancellationReportsObservationFailure(deviceStream: Bool) async throws {
         let source = TestInventoryChanges()
         let observation = DeviceInventoryObservation(source: source)
-        var failed = false
-        observation.onError = { _ in failed = true }
+        let phone = TestInventoryChanges.Member(.init(identifier: "phone", reality: "physical"))
+        if deviceStream { source.events.yield(["phone": phone.member]) }
         try await observation.start()
-        await withCheckedContinuation { continuation in
-            source.onFinish = { continuation.resume() }
-            source.events.finish()
+        let received: any Error = await withCheckedContinuation { continuation in
+            observation.onError = { continuation.resume(returning: $0) }
+            if deviceStream { phone.events.finish() }
+            else { source.events.finish() }
         }
-        #expect(failed)
+        #expect(received is DeviceIOError)
         await observation.stop()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedDeviceRecordReadPublishesOneCoreDeviceIssue() async throws {
+        let source = TestInventoryChanges()
+        let observation = DeviceInventoryObservation(source: source)
+        let phone = TestInventoryChanges.Member(.init(identifier: "phone", reality: "physical"))
+        let (changes, changed) = AsyncStream<DeviceInventorySnapshot>.makeStream()
+        observation.onChange = { changed.yield($0) }
+        var iterator = changes.makeAsyncIterator()
+        try await observation.start()
+        source.events.yield(["phone": phone.member])
+        #expect(await iterator.next()?.devices.isEmpty == true)
+        #expect(await iterator.next()?.devices.map(\.id) == [.coreDevice("phone")])
+        phone.readFailure = InventoryStreamFailure.disconnected("record unavailable")
+        phone.events.yield(())
+        #expect(await iterator.next()?.issues.map(\.source) == [.coreDevice])
+        await observation.stop()
+        #expect(source.finished && phone.finished)
     }
 
     @Test(.timeLimit(.minutes(1))) func subscribingRefreshesTheInventoryAfterTheObservationGap() async throws {
@@ -73,15 +104,15 @@ import Testing
             for await _ in released {}
         }
         let observation = DeviceInventoryObservation(source: source)
-        var changes = 0
-        observation.onChange = { changes += 1 }
+        let (changes, changed) = AsyncStream<Void>.makeStream()
+        observation.onChange = { _ in changed.yield(()) }
         let starting = Task { try await observation.start() }
         var waiting = began.makeAsyncIterator()
         await waiting.next()
-        #expect(changes == 0)
+        var snapshots = changes.makeAsyncIterator()
         release.finish()
         try await starting.value
-        #expect(changes == 1)
+        #expect(await snapshots.next() != nil)
         await observation.stop()
     }
 }
@@ -95,13 +126,14 @@ import Testing
         source.initializations = [delay, delay]
         let observation = DeviceInventoryObservation(source: source)
         var errors: [DeviceOperationFailure] = []
-        var changes = 0
+        let (changes, changed) = AsyncStream<Void>.makeStream()
         observation.onError = { errors.append($0 as! DeviceOperationFailure) }
-        observation.onChange = { changes += 1 }
+        observation.onChange = { _ in changed.yield(()) }
         try await observation.start()
         #expect(errors == [delay, delay])
         #expect(source.initializations.isEmpty)
-        #expect(changes == 1)
+        var snapshots = changes.makeAsyncIterator()
+        #expect(await snapshots.next() != nil)
         await observation.stop()
     }
 
@@ -122,16 +154,16 @@ import Testing
     @Test func valuesFollowCoreDeviceIdentityAndStopEndsTheirUpdates() async throws {
         // A simulator's CoreDevice identifier can equal its UDID, which a custom-set clone also has.
         let phoneID = UUID(), simulatorID = UUID(), udid = simulatorID.uuidString
-        let payload = try JSONSerialization.data(withJSONObject: ["result": ["devices": [
-            ["identifier": phoneID.uuidString, "properties": ["hardware": ["fidelity": "physical"]]],
-            ["identifier": udid, "properties": ["hardware": ["fidelity": "simulated", "udid": udid]]],
-        ]]])
+        let records = [
+            CoreDeviceDevice(identifier: phoneID.uuidString, reality: "physical"),
+            CoreDeviceDevice(identifier: udid, udid: udid, reality: "simulated"),
+        ]
         let simulators = [nil, "/testing"].map { path in
             InventoryDevice.simulator(SimulatorHostDevice(identifier: udid, name: "Phone", descriptiveName: "Phone",
                 runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: path))
         }
         let snapshot = try await DeviceInventorySnapshot(devices: simulators, issues: []).addingCoreDevices(
-            LiveDeviceInventory.readCoreDeviceInventory { payload })
+            LiveDeviceInventory.readCoreDeviceInventory { records })
         let phone = try #require(snapshot.devices.first { $0.id == .coreDevice(phoneID.uuidString) })
         let joined = try #require(snapshot.devices.first { $0.id == .simulator(udid: udid, deviceSetPath: nil) })
         let clone = try #require(snapshot.devices.first { $0.id == .simulator(udid: udid, deviceSetPath: "/testing") })
@@ -251,28 +283,51 @@ private enum InventoryStreamFailure: Error, Equatable {
 
 @MainActor
 private final class TestInventoryChanges: DeviceInventoryChangeSource {
-    private let stream: AsyncThrowingStream<Bool, any Error>
-    let events: AsyncThrowingStream<Bool, any Error>.Continuation
+    @MainActor final class Member {
+        private let stream: AsyncThrowingStream<Void, any Error>
+        let events: AsyncThrowingStream<Void, any Error>.Continuation
+        var record: CoreDeviceInventoryRecord
+        var readFailure: (any Error)?
+        private(set) var reads = 0
+        private(set) var finished = false
+
+        init(_ record: CoreDeviceInventoryRecord) {
+            self.record = record
+            (stream, events) = AsyncThrowingStream.makeStream()
+        }
+
+        var member: CoreDeviceInventoryMember {
+            CoreDeviceInventoryMember(identity: ObjectIdentifier(self), read: {
+                self.reads += 1
+                if let failure = self.readFailure { throw failure }
+                return self.record
+            }, follow: { changed in
+                defer { self.finished = true }
+                for try await _ in self.stream { changed() }
+            })
+        }
+    }
+
+    private let stream: AsyncThrowingStream<[String: CoreDeviceInventoryMember], any Error>
+    let events: AsyncThrowingStream<[String: CoreDeviceInventoryMember], any Error>.Continuation
     private(set) var finished = false
 
     /// What each call to `initialize()` throws, until there are no more.
     var initializations: [any Error] = []
     var beforeSubscribe: (() async -> Void)?
-    var onFinish: (() -> Void)?
 
     init() { (stream, events) = AsyncThrowingStream.makeStream() }
     func initialize() async throws {
         if !initializations.isEmpty { throw initializations.removeFirst() }
     }
 
-    func follow(onReady: @escaping @MainActor () -> Void, onChange: @escaping @MainActor () -> Void) async throws {
-        defer {
-            finished = true
-            onFinish?()
-        }
+    func follow(onReady: @escaping @MainActor () -> Void,
+                onMembership: @escaping @MainActor ([String: CoreDeviceInventoryMember]) -> Void) async throws {
+        defer { finished = true }
         await beforeSubscribe?()
         try Task.checkCancellation()
         onReady()
-        for try await _ in stream { onChange() }
+        onMembership([:])
+        for try await members in stream { onMembership(members) }
     }
 }

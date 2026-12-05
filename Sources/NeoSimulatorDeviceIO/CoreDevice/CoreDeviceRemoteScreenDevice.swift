@@ -155,7 +155,7 @@ package enum CoreDeviceRuntime {
         return try await inspector.xcodeForUIFrameworks(override: override).applicationURL
     }
 
-    /// Returns the retained, shared manager for default devices and simulators.
+    /// Returns the retained, shared manager for all device visibility classes used by the inventory.
     ///
     /// Callers must await the manager's `awaitFullInitialization()` before reading
     /// its devices or observing device changes. This method does not wait for initialization.
@@ -185,7 +185,9 @@ package enum CoreDeviceRuntime {
             let sharedConnection = try await service.resolve(.swift(.staticGetter("sharedConnection", as: (() -> NativeSwiftValue).self)))
             let connection = try unsafe sharedConnection.unsafeInvoke()
             let visibility = try await runtime.resolve(.swift(.type("CoreDevice.DeviceVisibilityClass")))
-            let classes = try ["default", "simulators"].map { try visibility.makeEnumCase(named: $0) }
+            let classes = try ["default", "simulators", "devicesBeingProvisioned", "wirelessPairableDevices"].map {
+                try visibility.makeEnumCase(named: $0)
+            }
             let type = try await runtime.resolve(.swift(.type("CoreDevice.DeviceManager")))
             let make = try await type.resolve(.swift(.initializer("init(serviceConnection:allowedDeviceVisibilityClasses:)",
                 as: ((NativeSwiftValue, [NativeSwiftValue]) -> NativeSwiftValue).self)))
@@ -251,24 +253,8 @@ package final class CoreDeviceRemoteScreenDevice: CoreDeviceFeatureRecord {
     /// the stream ends or the caller is cancelled.
     package func followInfoChanges(_ changed: @escaping @MainActor () -> Void) async throws {
         let info = try await runtime.resolve(.swift(.type("CoreDeviceProtocols.DeviceInfo")))
-        let stream = try await runtime.resolve(.swift(.type("Swift.AsyncThrowingStream",
-            genericArguments: [.type(info), .type((any Error).self)])))
-        let changes = try await type.resolve(.swift(.getter("deviceInfoChanges", as: (() -> NativeSwiftValue).self,
-            valueABIs: [stream: try .opaque(named: stream.name)])))
-        let owner = try unsafe changes.unsafeInvoke(on: object)
-        defer { withExtendedLifetime(owner) {} }
-        guard let sequence = try owner.withCopy({ $0 as? any AsyncSequence }) else {
-            throw DeviceIOError.unavailable("device-info-observation", "The device's changes could not be observed.")
-        }
-        try await follow(sequence, changed)
-    }
-
-    private func follow<S: AsyncSequence>(_ sequence: S, _ changed: @MainActor () -> Void) async throws {
-        var iterator = sequence.makeAsyncIterator()
-        while try await iterator.next(isolation: #isolation) != nil {
-            try Task.checkCancellation()
-            changed()
-        }
+        let changes = try await CoreDeviceRecordChanges("deviceInfoChanges", device: type, element: info, runtime: runtime)
+        try await changes.follow(on: object, changed)
     }
 
     /// Simulator UDIDs identify hardware records, not keys in DeviceManager.devices.

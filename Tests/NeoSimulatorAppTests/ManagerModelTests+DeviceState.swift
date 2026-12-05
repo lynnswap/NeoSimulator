@@ -49,6 +49,41 @@ extension ManagerModelTests {
         await model.retryInventory()
         #expect(model.inventory == [booted, remote])
         #expect(model.backgroundIssue == nil)
+
+        @MainActor final class RecordChanges: DeviceInventoryChangeSource {
+            let membership = AsyncStream<Void>.makeStream()
+            let changes = AsyncStream<Void>.makeStream()
+            var capabilities: Set<String> = []
+
+            func initialize() async throws {}
+            func follow(onReady: @escaping @MainActor () -> Void,
+                        onMembership: @escaping @MainActor ([String: CoreDeviceInventoryMember]) -> Void) async throws {
+                let member = CoreDeviceInventoryMember(identity: ObjectIdentifier(self), read: {
+                    CoreDeviceInventoryRecord(identifier: "core-record", udid: "same-udid", reality: "simulated",
+                                              capabilities: self.capabilities)
+                }, follow: { changed in
+                    for await _ in self.changes.stream { changed() }
+                })
+                onReady()
+                onMembership(["core-record": member])
+                for await _ in membership.stream {}
+            }
+        }
+
+        let records = RecordChanges()
+        let observation = DeviceInventoryObservation(source: records)
+        observation.onChange = { await model.refreshRemoteInventory(snapshot: $0) }
+        defer {
+            records.membership.continuation.finish()
+            records.changes.continuation.finish()
+        }
+        let device = try #require(model.registry.device(for: booted.id))
+        try await observation.start()
+        try await wait { !device.inventory.supports(.forceShutdown) }
+        records.capabilities = ["com.apple.dt.coredevice.device.shutdown"]
+        records.changes.continuation.yield(())
+        try await wait { device.inventory.supports(.forceShutdown) }
+        await observation.stop()
     }
 
     @Test func connectionObservationRecoveryPreservesOtherObservationFailures() {
@@ -87,13 +122,11 @@ extension ManagerModelTests {
         let defaultDevice = simulator(name: "Default", lastUsedAt: Date(timeIntervalSinceReferenceDate: 200))
         let customDevice = simulator(deviceSet: "/tmp/sidebar-custom-set", name: "Custom", lastUsedAt: Date(timeIntervalSinceReferenceDate: 300))
         let newDevice = simulator(deviceSet: "/tmp/sidebar-new-set", name: "New", createdAt: Date(timeIntervalSinceReferenceDate: 400))
-        let payload = Data(#"""
-        {"result":{"devices":[{"identifier":"core-record","properties":{
-          "hardware":{"fidelity":"simulated","udid":"same-udid"},"state":{"name":"Default"},
-          "connection":{"state":"unavailable","lastConnectionDate":100}}}]}}
-        """#.utf8)
+        let records = [CoreDeviceDevice(identifier: "core-record", udid: "same-udid", reality: "simulated",
+            reportedName: "Default", connectionState: "unavailable",
+            lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100))]
         let simulators = DeviceInventorySnapshot(devices: [defaultDevice, customDevice, newDevice], issues: [])
-        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { payload })
+        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { records })
         #expect(snapshot.issues.isEmpty)
         #expect(snapshot.devices.first { $0.id == defaultDevice.id }?.lastConnectionDate == Date(timeIntervalSinceReferenceDate: 100))
         #expect(snapshot.devices.first { $0.id == customDevice.id }?.lastConnectionDate == nil)
@@ -108,36 +141,33 @@ extension ManagerModelTests {
     @Test func operatingSystemOrderUsesTypedVersionsWithMissingValuesLast() throws {
         // base, patched and rebuilt share a 24B114 revision apart from humanReadableVersionString. BuildUpdate.<
         // compares only base and patched by factory, so availability and identifiers would then form a cycle.
-        let payload = Data(#"""
-        {"result":{"devices":[
-          {"identifier":"older","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"}},"connection":{"state":"connected"}}},
-          {"identifier":"base","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"},"osBuildVersions":{"buildVersion":{"factoryIdentifier":1,"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B114",
-              "revisionVersion":{"components":[24,2,114,0,0],"extraInfo":{"humanReadableVersionString":"a","versionExtraString":"x"},"originalComponentsCount":5,"stringValue":"24.2.114.0.0"},"updateNumberComponent":114}}}}},
-          {"identifier":"patched","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"},"osBuildVersions":{"buildVersion":{"factoryIdentifier":2,"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B114",
-              "revisionVersion":{"components":[24,2,114,0,0],"extraInfo":{"humanReadableVersionString":"a","versionExtraString":"x"},"originalComponentsCount":5,"stringValue":"24.2.114.0.0"},"updateNumberComponent":114}}},
-            "connection":{"state":"connected"}}},
-          {"identifier":"rebuilt","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"},"osBuildVersions":{"buildVersion":{"factoryIdentifier":1,"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B114",
-              "revisionVersion":{"components":[24,2,114,0,0],"extraInfo":{"humanReadableVersionString":"b","versionExtraString":"x"},"originalComponentsCount":5,"stringValue":"24.2.114.0.0"},"updateNumberComponent":114}}},
-            "connection":{"state":"connected"}}},
-          {"identifier":"earlierBuild","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"},"osBuildVersions":{"buildVersion":{"factoryIdentifier":9,"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B91016s",
-              "revisionVersion":{"components":[24,2,101,6,19],"originalComponentsCount":5,"stringValue":"24.2.101.6.19"},"updateLetterComponent":"s","updateNumberComponent":91016}}}}},
-          {"identifier":"newer","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.10"}}}},
-          {"identifier":"unknown","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"}}},
-          {"identifier":"watch","properties":{"hardware":{"fidelity":"physical","osPlatform":"watchOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"}}}},
-          {"identifier":"vision","properties":{"hardware":{"fidelity":"physical","osPlatform":"visionOS"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"}}}},
-          {"identifier":"future","properties":{"hardware":{"fidelity":"physical","osPlatform":"futureOS"},
-            "software":{"osVersionNumber":{"stringValue":"1.0"}}}}
-        ]}}
-        """#.utf8)
-        let devices = try CoreDeviceInventoryDecoder.decode(payload).map(InventoryDevice.remote)
+        let devices = [
+            CoreDeviceDevice(identifier: "older", reality: "physical", platform: "iOS", osVersion: "27.2",
+                connectionState: "connected"),
+            CoreDeviceDevice(identifier: "base", reality: "physical", platform: "iOS", osVersion: "27.2",
+                osBuild: "24B114",
+                osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
+                    revisionExtraString: "x", factoryIdentifier: 1)),
+            CoreDeviceDevice(identifier: "patched", reality: "physical", platform: "iOS", osVersion: "27.2",
+                osBuild: "24B114",
+                osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
+                    revisionExtraString: "x", factoryIdentifier: 2),
+                connectionState: "connected"),
+            CoreDeviceDevice(identifier: "rebuilt", reality: "physical", platform: "iOS", osVersion: "27.2",
+                osBuild: "24B114",
+                osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
+                    revisionExtraString: "x", factoryIdentifier: 1),
+                connectionState: "connected"),
+            CoreDeviceDevice(identifier: "earlierBuild", reality: "physical", platform: "iOS", osVersion: "27.2",
+                osBuild: "24B91016s",
+                osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 101, 6, 19],
+                    revisionExtraString: nil, factoryIdentifier: 9)),
+            CoreDeviceDevice(identifier: "newer", reality: "physical", platform: "iOS", osVersion: "27.10"),
+            CoreDeviceDevice(identifier: "unknown", reality: "physical", platform: "iOS"),
+            CoreDeviceDevice(identifier: "watch", reality: "physical", platform: "watchOS", osVersion: "27.2"),
+            CoreDeviceDevice(identifier: "vision", reality: "physical", platform: "visionOS", osVersion: "27.2"),
+            CoreDeviceDevice(identifier: "future", reality: "physical", platform: "futureOS", osVersion: "1.0")
+        ].map(InventoryDevice.remote)
         let presentation = DeviceBrowserPresentation(devices: devices, sortOrder: .operatingSystem)
         #expect(presentation.sections.map(\.title) == ["futureOS 1.0", "iOS 27.10", "iOS 27.2", "iOS Other", "watchOS 27.2", "visionOS 27.2"])
         // Typed builds precede availability: 24B91016s before 24B114, and a missing build after both.
@@ -401,7 +431,7 @@ extension ManagerModelTests {
     }
 
     @Test func deletionRequiresASuccessfulScope() async throws {
-        let remote = try #require(try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"},"connection":{"state":"connected"}}}]}}"#.utf8)).first)
+        let remote = CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected")
         let xcode = URL(fileURLWithPath: "/Fixture.app")
         let catalog = DeviceInventoryIssue.Source.simulators(xcodeURL: xcode, deviceSetPath: nil)
         let otherCatalog = DeviceInventoryIssue.Source.simulators(xcodeURL: URL(fileURLWithPath: "/Other.app"), deviceSetPath: nil)

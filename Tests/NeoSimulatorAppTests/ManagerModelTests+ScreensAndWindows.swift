@@ -192,22 +192,20 @@ extension ManagerModelTests {
 
     @Test(arguments: DeviceBrowserPresentation.SortOrder.allCases)
     func sidebarSortsOwnTheirSections(_ order: DeviceBrowserPresentation.SortOrder) throws {
-        let records = try CoreDeviceInventoryDecoder.decode(Data(#"""
-        {"result":{"devices":[
-          {"identifier":"phone","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "state":{"name":"Beta"},"software":{"osVersionNumber":{"stringValue":"27.2"}},
-            "connection":{"state":"connected","lastConnectionDate":200}}},
-          {"identifier":"provisioning","properties":{"hardware":{"fidelity":"physical","osPlatform":"iOS"},
-            "state":{"name":"Bravo","visibilityClass":"devicesBeingProvisioned"},
-            "software":{"osVersionNumber":{"stringValue":"27.2"}},
-            "connection":{"state":"unavailable","lastConnectionDate":50}}},
-          {"identifier":"vm","properties":{"hardware":{"fidelity":"virtual","osPlatform":"macOS"},
-            "state":{"name":"Alpha"},"software":{"osVersionNumber":{"stringValue":"15.10"}},
-            "connection":{"state":"connected","lastConnectionDate":100}}},
-          {"identifier":"other","properties":{"hardware":{"fidelity":"future","marketingName":"Fallback Name"}}},
-          {"identifier":"symbol","properties":{"hardware":{"fidelity":"future"},"state":{"name":"42"}}}
-        ]}}
-        """#.utf8))
+        let records = [
+            CoreDeviceDevice(identifier: "phone", reality: "physical", reportedName: "Beta", platform: "iOS",
+                osVersion: "27.2", connectionState: "connected",
+                lastConnectedAt: Date(timeIntervalSinceReferenceDate: 200)),
+            CoreDeviceDevice(identifier: "provisioning", reality: "physical", reportedName: "Bravo",
+                platform: "iOS", osVersion: "27.2", connectionState: "unavailable",
+                lastConnectedAt: Date(timeIntervalSinceReferenceDate: 50),
+                visibilityClass: "devicesBeingProvisioned"),
+            CoreDeviceDevice(identifier: "vm", reality: "virtual", reportedName: "Alpha", platform: "macOS",
+                osVersion: "15.10", connectionState: "connected",
+                lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100)),
+            CoreDeviceDevice(identifier: "other", reality: "future", modelName: "Fallback Name"),
+            CoreDeviceDevice(identifier: "symbol", reality: "future", reportedName: "42")
+        ]
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
         let presentation = DeviceBrowserPresentation(devices: records.map(InventoryDevice.remote), sortOrder: order,
@@ -242,14 +240,14 @@ extension ManagerModelTests {
         defaults.set(DeviceBrowserPresentation.SortOrder.fidelity.rawValue, forKey: "SidebarSortOrder")
         let ids = Dictionary(uniqueKeysWithValues: ["Alpha", "Mike", "Zulu", "Echo"].map { ($0, UUID()) })
         // Booting gives Alpha and Mike Neo's own active artwork; Echo is unavailable.
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [
-            ("Alpha", "connected", ["bootState": "booting"]), ("Mike", "connected", ["bootState": "booting"]),
-            ("Zulu", "connected", [:]), ("Echo", "unavailable", [:]),
-        ].map { name, connection, state in
-            ["identifier": ids[name]!.uuidString, "properties": ["hardware": ["fidelity": "physical"],
-                "state": state.merging(["name": name]) { $1 }, "connection": ["state": connection]]]
-        }]])
-        let model = SimulatorManagerModel(source: ManagerModelSource(devices: try CoreDeviceInventoryDecoder.decode(data).map(InventoryDevice.remote)))
+        let devices: [InventoryDevice] = [
+            ("Alpha", "connected", "booting"), ("Mike", "connected", "booting"),
+            ("Zulu", "connected", nil), ("Echo", "unavailable", nil),
+        ].map { (name: String, connection: String, bootState: String?) in
+            .remote(CoreDeviceDevice(identifier: ids[name]!.uuidString, reality: "physical", reportedName: name,
+                connectionState: connection, bootState: bootState))
+        }
+        let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices))
         model.registry.stopReading()
         await model.refresh()
         let controller = ManagerWindowController(model: model, screens: DeviceScreens(model: model),
@@ -321,7 +319,10 @@ extension ManagerModelTests {
     @Test(arguments: ["new-selection", "return-selection", "rollback"])
     func pendingPresentationKeepsTheLaterSelectionAndCanvas(_ mode: String) async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let source = ManagerModelSource(devices: devices.map(InventoryDevice.remote))
         let model = SimulatorManagerModel(source: source)
@@ -395,7 +396,10 @@ extension ManagerModelTests {
 
     @Test func connectionCompletionHonorsTheReselectedDevicesLatestMainIntent() async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
         model.registry.stopReading()
@@ -454,7 +458,11 @@ extension ManagerModelTests {
 
     @Test func extendingMultipleSelectionReplacesThePendingDetach() async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}},{"identifier":"C","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"C"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B"),
+            CoreDeviceDevice(identifier: "C", reality: "physical", reportedName: "C")
+        ]
         let a = try #require(devices.first), c = try #require(devices.last)
         let aID = DeviceInventoryID.coreDevice(a.identifier), cID = DeviceInventoryID.coreDevice(c.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -512,7 +520,11 @@ extension ManagerModelTests {
 
     @Test func aContextMenuLeavesTheSelectionAndPresentationOfAnyRow() async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"},"connection":{"state":"connected"}},"capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.viewdevicescreen"}]},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected",
+                capabilities: ["com.apple.coredevice.feature.viewdevicescreen"]),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
         model.registry.stopReading()
@@ -708,7 +720,10 @@ extension ManagerModelTests {
         let domain = "NeoSimulator.AutomaticPresentation.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let devices = try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#.utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let aID = DeviceInventoryID.coreDevice(a.identifier), bID = DeviceInventoryID.coreDevice(b.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -823,10 +838,10 @@ extension ManagerModelTests {
     @Test(arguments: ["sheet", "close", "independent"])
     func aPendingCompactWindowFollowsItsOwnLifetimeDuringMainPresentation(_ mode: String) async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(
-            Data(
-                #"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"}}},{"identifier":"B","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"B"}}}]}}"#
-                    .utf8))
+        let devices = [
+            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+        ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let aID = DeviceInventoryID.coreDevice(a.identifier), bID = DeviceInventoryID.coreDevice(b.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -893,10 +908,8 @@ extension ManagerModelTests {
     @Test(arguments: ["Open in New Window", "Open in New Tab"])
     func compactWindowCommandsKeepBothPresentationsInteractive(command: String) async throws {
         _ = NSApplication.shared
-        let devices = try CoreDeviceInventoryDecoder.decode(
-            Data(
-                #"{"result":{"devices":[{"identifier":"A","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"A"},"connection":{"state":"connected"}},"capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.viewdevicescreen"}]}]}}"#
-                    .utf8))
+        let devices = [CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected",
+            capabilities: ["com.apple.coredevice.feature.viewdevicescreen"])]
         let device = try #require(devices.first)
         let identifier = DeviceInventoryID.coreDevice(device.identifier)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))
@@ -1257,12 +1270,8 @@ extension ManagerModelTests {
                     runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted",
                     capabilities: ["com.apple.dt.coredevice.device.shutdown"]))
             }
-            let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [[
-                "identifier": identifier, "properties": ["hardware": ["fidelity": "virtual"],
-                    "state": ["name": identifier], "connection": ["state": "connected", "pairingState": "paired"]],
-                "capabilities": [["featureIdentifier": "com.apple.dt.coredevice.device.shutdown"]]
-            ]]]])
-            return .remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+            return .remote(CoreDeviceDevice(identifier: identifier, reality: "virtual", reportedName: identifier,
+                connectionState: "connected", pairingState: "paired", capabilities: ["com.apple.dt.coredevice.device.shutdown"]))
         }
         let source = ManagerModelSource(devices: targets, managementFailureID: remote ? nil : targets[0].id)
         var events = source.events.makeAsyncIterator()

@@ -169,35 +169,35 @@ package enum LiveDeviceInventory {
     package static func read(_ source: DeviceInventorySource, using reads: CommandReads) async throws -> DeviceInventorySnapshot {
         switch source {
         case .simulators: try await readSimulators(using: reads)
-        case .coreDevice: try await readCoreDeviceInventory { try await readCoreDevices(using: reads) }
+        case .coreDevice: try await readCoreDeviceInventory()
         }
     }
 
-    @concurrent
-    package static func readCoreDeviceInventory(_ read: @Sendable () async throws -> Data) async throws -> DeviceInventorySnapshot {
+    @MainActor
+    package static func readCoreDeviceInventory(
+        _ read: @MainActor () async throws -> [CoreDeviceDevice] = { try await CoreDeviceInventory.read().map(CoreDeviceDevice.init) }
+    ) async throws -> DeviceInventorySnapshot {
         do {
-            let records = try CoreDeviceInventoryDecoder.decode(await read())
-            let metadata = Dictionary(records.filter { $0.kind == .simulator }.map { ($0.udid ?? $0.identifier, $0) },
-                                      uniquingKeysWith: { first, _ in first })
-            let devices = records.filter { $0.kind != .simulator }.map(InventoryDevice.remote)
-            return DeviceInventorySnapshot(devices: devices, issues: [], simulatorMetadata: metadata)
+            let records = try await read()
+            try Task.checkCancellation()
+            return coreDeviceInventory(records)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            NSLog("NeoSimulator physical device inventory: %@", error.localizedDescription)
-            return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: error)])
+            return failedCoreDeviceInventory(error)
         }
     }
 
-    @concurrent
-    package static func readCoreDevices(using runner: any CommandRunning & Sendable = SystemCommandRunner()) async throws -> Data {
-        let result = try await runner.runCancellable(.devicectl(
-            arguments: ["list", "devices", "--json-output", "-", "--quiet", "--timeout", String(DeviceOperationLimit.devicectlQuery)],
-            policy: .cancellable))
-        guard result.terminationStatus == 0 else {
-            throw DeviceDomainError.io("coredevice-inventory", result.stderrText.isEmpty ? result.stdoutText : result.stderrText)
-        }
-        return result.stdout
+    static func failedCoreDeviceInventory(_ error: any Error) -> DeviceInventorySnapshot {
+        NSLog("NeoSimulator physical device inventory: %@", error.localizedDescription)
+        return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: error)])
+    }
+
+    static func coreDeviceInventory(_ records: [CoreDeviceDevice]) -> DeviceInventorySnapshot {
+        let metadata = Dictionary(records.filter { $0.kind == .simulator }.map { ($0.udid ?? $0.identifier, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        let devices = records.filter { $0.kind != .simulator }.map(InventoryDevice.remote)
+        return DeviceInventorySnapshot(devices: devices, issues: [], simulatorMetadata: metadata)
     }
 
     /// A simulator uses the preferred Xcode; installed Xcodes are searched only when there is none.
@@ -316,137 +316,6 @@ extension SimulatorHostDevice {
 
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
-}
-
-/// Decodes the current properties schema only; deprecated hardware/device/connection fields are ignored.
-package enum CoreDeviceInventoryDecoder {
-    private struct Response: Decodable {
-        struct Result: Decodable { let devices: [Device] }
-        let result: Result
-    }
-
-    private struct Device: Decodable {
-        struct Capability: Decodable { let featureIdentifier: String }
-        let identifier: String
-        let properties: Properties
-        let capabilities: [Capability]?
-        let visibilityClass: String?
-    }
-
-    private struct Properties: Decodable {
-        struct Hardware: Decodable {
-            struct CPU: Decodable { let type: UInt64; let subtype: UInt64 }
-            let fidelity: String
-            let udid: String?
-            let productType: String?
-            let marketingName: String?
-            let cpuType: CPU?
-            let osPlatform: String?
-
-            private enum CodingKeys: String, CodingKey {
-                case fidelity, reality, udid, productType, marketingName, cpuType, osPlatform, platform
-            }
-
-            init(from decoder: any Decoder) throws {
-                let values = try decoder.container(keyedBy: CodingKeys.self)
-                // The host's CoreDevice installation supplies these names, independently of the selected Xcode.
-                fidelity = try values.decodeIfPresent(String.self, forKey: .fidelity)
-                    ?? values.decodeIfPresent(String.self, forKey: .reality) ?? "unknown"
-                udid = try values.decodeIfPresent(String.self, forKey: .udid)
-                productType = try values.decodeIfPresent(String.self, forKey: .productType)
-                marketingName = try values.decodeIfPresent(String.self, forKey: .marketingName)
-                cpuType = try values.decodeIfPresent(CPU.self, forKey: .cpuType)
-                osPlatform = try values.decodeIfPresent(String.self, forKey: .osPlatform)
-                    ?? values.decodeIfPresent(String.self, forKey: .platform)
-            }
-        }
-        struct Software: Decodable {
-            struct Version: Decodable { let stringValue: String }
-            struct Builds: Decodable {
-                struct Build: Decodable { let name: String }
-                /// BuildUpdate's compared fields, with CoreDevice's Codable keys and types.
-                struct Update: Decodable {
-                    struct Revision: Decodable {
-                        struct Extra: Decodable { let versionExtraString: String }
-                        let components: [UInt]
-                        let extraInfo: Extra?
-                    }
-                    let trainProgram: String?
-                    let revisionVersion: Revision?
-                    let factoryIdentifier: UInt?
-                }
-                private enum CodingKeys: String, CodingKey { case buildVersion, supplementalBuildVersion }
-                let buildVersion: Build?
-                let update: CoreDeviceBuildUpdate?
-
-                init(from decoder: any Decoder) throws {
-                    let values = try decoder.container(keyedBy: CodingKeys.self)
-                    buildVersion = try values.decodeIfPresent(Build.self, forKey: .buildVersion)
-                    // DeviceInfo.osBuildUpdate reads a reported supplemental build without falling back.
-                    let key: CodingKeys = (try? values.decodeNil(forKey: .supplementalBuildVersion)) == false
-                        ? .supplementalBuildVersion : .buildVersion
-                    // Unusable comparison metadata leaves the device and its display build intact.
-                    update = (try? values.decodeIfPresent(Update.self, forKey: key)).flatMap { update in
-                        update.revisionVersion.flatMap {
-                            CoreDeviceBuildUpdate(trainProgram: update.trainProgram, revisionComponents: $0.components,
-                                                  revisionExtraString: $0.extraInfo?.versionExtraString,
-                                                  factoryIdentifier: update.factoryIdentifier)
-                        }
-                    }
-                }
-            }
-            let osVersionNumber: Version?
-            let osBuildVersions: Builds?
-        }
-        struct State: Decodable {
-            let name: String?
-            let bootState: String?
-            let preparednessState: Int?
-            let visibilityClass: String?
-        }
-        struct Connection: Decodable {
-            let state: String?
-            let pairingState: String?
-            let transportType: String?
-            let lastConnectionDate: Double?
-        }
-        let hardware: Hardware
-        let software: Software?
-        let state: State?
-        let connection: Connection?
-    }
-
-    package static func decode(_ data: Data) throws -> [CoreDeviceDevice] {
-        let response = try JSONDecoder().decode(Response.self, from: data)
-        return response.result.devices.map { device in
-            let properties = device.properties
-            let kind: DeviceInventoryKind = switch properties.hardware.fidelity {
-            case "simulated": .simulator
-            case "physical": .physical
-            case "virtual": .virtualMachine
-            case let fidelity: .other(fidelity)
-            }
-            return CoreDeviceDevice(
-                identifier: device.identifier, udid: properties.hardware.udid, kind: kind,
-                name: properties.state?.name ?? properties.hardware.marketingName ?? properties.hardware.productType ?? device.identifier,
-                reportedName: properties.state?.name,
-                modelIdentifier: properties.hardware.productType, modelName: properties.hardware.marketingName,
-                // CoreDevice can sign-extend Mach CPU identifiers into unsigned 64-bit JSON values.
-                cpuType: properties.hardware.cpuType.map {
-                    .init(type: Int32(truncatingIfNeeded: $0.type), subtype: Int32(truncatingIfNeeded: $0.subtype))
-                },
-                platform: properties.hardware.osPlatform, osVersion: properties.software?.osVersionNumber?.stringValue,
-                osBuild: properties.software?.osBuildVersions?.buildVersion?.name,
-                osBuildUpdate: properties.software?.osBuildVersions?.update,
-                connectionState: properties.connection?.state, pairingState: properties.connection?.pairingState,
-                transportType: properties.connection?.transportType, bootState: properties.state?.bootState,
-                preparednessState: properties.state?.preparednessState,
-                capabilities: Set((device.capabilities ?? []).map(\.featureIdentifier)),
-                lastConnectedAt: properties.connection?.lastConnectionDate.map(Date.init(timeIntervalSinceReferenceDate:)),
-                visibilityClass: properties.state?.visibilityClass ?? device.visibilityClass
-            )
-        }
-    }
 }
 
 extension SimulatorHostDevice {

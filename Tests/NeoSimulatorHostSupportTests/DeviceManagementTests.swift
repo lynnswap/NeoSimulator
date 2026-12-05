@@ -764,13 +764,8 @@ struct DeviceManagementTests {
     private static func remote(identifier: String, reality: String, features: [String] = [
         "com.apple.coredevice.feature.renamedevice", "com.apple.coredevice.feature.unpairdevice"
     ]) throws -> CoreDeviceDevice {
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [[
-            "identifier": identifier,
-            "properties": ["hardware": ["fidelity": reality, "udid": "hardware-udid"],
-                           "state": ["name": "Synthetic Device"], "connection": ["state": "connected", "pairingState": "paired"]],
-            "capabilities": features.map { ["featureIdentifier": $0] }
-        ]]]])
-        return try #require(CoreDeviceInventoryDecoder.decode(data).first)
+        CoreDeviceDevice(identifier: identifier, udid: "hardware-udid", reality: reality, reportedName: "Synthetic Device",
+            connectionState: "connected", pairingState: "paired", capabilities: Set(features))
     }
 }
 

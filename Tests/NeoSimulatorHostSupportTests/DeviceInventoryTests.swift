@@ -51,63 +51,13 @@ struct DeviceInventoryTests {
         #expect(DeviceInventoryID.coreDevice("abc-def") != .coreDevice("ABC-DEF"))
     }
 
-    @Test(arguments: [false, true])
-    func currentPropertiesKeepCommandIdentityCapabilitiesAndConnectionRecency(previousFieldNames: Bool) throws {
-        let json = previousFieldNames ? String(decoding: Self.coreDeviceJSON, as: UTF8.self)
-            .replacingOccurrences(of: "\"fidelity\"", with: "\"reality\"")
-            .replacingOccurrences(of: "\"osPlatform\"", with: "\"platform\"") : String(decoding: Self.coreDeviceJSON, as: UTF8.self)
-        let records = try CoreDeviceInventoryDecoder.decode(Data(json.utf8))
-        let phone = try #require(records.first { $0.kind == .physical })
-        #expect(phone.identifier == "remote-command-id")
-        #expect(phone.udid == "hardware-udid")
-        #expect(phone.name == "Test Phone" && phone.reportedName == "Test Phone")
-        #expect(phone.modelIdentifier == "iPhone99,1")
-        #expect(phone.modelName == "Test Hardware")
-        #expect(phone.cpuType?.type == 16777228)
-        #expect(phone.cpuType?.subtype == Int32(bitPattern: 0x80000002))
-        #expect(phone.platform == "iOS" && phone.osVersion == "27.0" && phone.osBuild == "27A100")
-        // Malformed comparison metadata keeps the record and its display build.
-        #expect(phone.osBuildUpdate == nil)
-        #expect(phone.connectionState == "connected" && phone.pairingState == "paired")
-        #expect(phone.transportType == "wired" && phone.bootState == "booted")
-        #expect(phone.isAvailable)
-        #expect(phone.lastConnectedAt == Date(timeIntervalSinceReferenceDate: 100))
-        #expect(phone.capabilities == ["com.apple.coredevice.feature.installapp"])
-        let vm = try #require(records.first { $0.kind == .virtualMachine })
-        #expect(vm.identifier == "vm-command-id" && vm.udid == "vm-hardware-udid")
-        #expect(!vm.isAvailable && vm.lastConnectedAt == nil)
-        #expect(vm.capabilities == ["com.apple.coredevice.feature.unpairdevice"])
-        let base = try #require(vm.osBuildUpdate)
-        let simulator = try #require(records.first { $0.identifier == "simulator-command-id" })
-        #expect(simulator.osBuild == "24B114")
-        // The supplemental 24B91016s natively precedes 24B114, although its name sorts after it.
-        let supplemental = try #require(simulator.osBuildUpdate)
-        #expect(supplemental < base)
-        let unnamed = try #require(records.first { $0.identifier == "coredevice-only-simulator" })
-        #expect(unnamed.name == unnamed.identifier && unnamed.reportedName == nil)
-        // CoreDevice defines no order for fewer than five revision components.
-        #expect(unnamed.osBuildUpdate == nil)
-    }
-
-    @Test func anUnpairedRecordWithoutFidelityKeepsTheRestOfTheInventory() throws {
-        var response = try #require(JSONSerialization.jsonObject(with: Self.coreDeviceJSON) as? [String: Any])
-        var result = try #require(response["result"] as? [String: Any])
-        var devices = try #require(result["devices"] as? [[String: Any]])
-        devices.append([
-            "identifier": "unpaired",
-            "properties": [
-                "hardware": ["productType": "iPhone99,1"],
-                "connection": ["pairingState": "unpaired", "state": "disconnected"],
-                "state": ["name": "Unpaired Phone"],
-            ],
-        ])
-        result["devices"] = devices
-        response["result"] = result
-        let records = try CoreDeviceInventoryDecoder.decode(JSONSerialization.data(withJSONObject: response))
-        let unpaired = try #require(records.first { $0.identifier == "unpaired" })
-        #expect(unpaired.kind == .other("unknown") && unpaired.pairingState == "unpaired")
-        #expect(unpaired.name == "Unpaired Phone")
-        #expect(records.contains { $0.identifier == "remote-command-id" && $0.kind == .physical })
+    @Test func anUnclassifiedPairableDeviceRemainsInTheInventory() async throws {
+        let unpaired = CoreDeviceDevice(identifier: "unpaired", reality: "unknown", reportedName: "Unpaired Phone",
+            connectionState: "disconnected", pairingState: "unpaired",
+            capabilities: ["com.apple.coredevice.feature.inititatepairing"])
+        let snapshot = try await LiveDeviceInventory.readCoreDeviceInventory { [unpaired] }
+        #expect(snapshot.devices == [.remote(unpaired)])
+        #expect(snapshot.devices.first?.kind == .other("unknown") && unpaired.needsHostPairing)
     }
 
     @Test func joinsSimctlAuthorityWithoutConflatingCommandIDsOrDeviceSets() async throws {
@@ -116,7 +66,7 @@ struct DeviceInventoryTests {
         // A remote command ID can be the same string as a simulator UDID.
         let collision = Self.simulator("remote-command-id")
         let simulators = DeviceInventorySnapshot(devices: [normal, clone, collision].map(InventoryDevice.simulator), issues: [])
-        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { Self.coreDeviceJSON })
+        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { Self.coreDeviceRecords })
         #expect(snapshot.issues.isEmpty)
         #expect(snapshot.devices.count == 5)
         #expect(Set(snapshot.devices.map(\.id)).count == 5)
@@ -173,7 +123,7 @@ struct DeviceInventoryTests {
             : DeviceInventorySnapshot(devices: [], issues: [.init(source: .simulators(xcodeURL: nil, deviceSetPath: nil), error: sourceError)])
         let coreDevices = try await LiveDeviceInventory.readCoreDeviceInventory {
             if failCoreDevice { throw sourceError }
-            return Self.coreDeviceJSON
+            return Self.coreDeviceRecords
         }
         let snapshot = simulators.addingCoreDevices(coreDevices)
         let issue = try #require(snapshot.issues.first)
@@ -217,7 +167,7 @@ struct DeviceInventoryTests {
         #expect(device.lastUsedAt == nil && device.createdAt == createdAt)
         let simulators = DeviceInventorySnapshot(devices: [.simulator(device)], issues: [])
         let snapshot = try await simulators.addingCoreDevices(
-            LiveDeviceInventory.readCoreDeviceInventory { Data(#"{"result":{"devices":[]}}"#.utf8) })
+            LiveDeviceInventory.readCoreDeviceInventory { [] })
         #expect(snapshot.devices.first?.lastActivityDate == createdAt)
     }
 
@@ -245,17 +195,14 @@ struct DeviceInventoryTests {
             .allSatisfy { $0.activePairedDeviceID == nil })
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
-    func aHeldChildStoppedByItsReadsCancelsItsSource(_ holdsCoreDevice: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func aHeldChildStoppedByItsReadsCancelsItsSource() async throws {
         let directory = try TemporaryTestDirectory()
         let held = try HeldChildren(in: directory.url)
         defer { held.release() }
         let reads = CommandReads()
         let command = try held.command(then: "", policy: .cancellable)
         let reading = Task {
-            if holdsCoreDevice {
-                return try await LiveDeviceInventory.readCoreDeviceInventory { try await reads.run(command).stdout }
-            }
             return try await SimulatorInventoryReader(installations: [URL(fileURLWithPath: "/Applications/Xcode.app")], testingDeviceSetPath: nil) { xcode, path in
                 try await SimulatorDeviceCatalog.decode(reads.run(command).stdout, deviceSetPath: path,
                                                        includeUnavailable: true, catalogXcodeURL: xcode)
@@ -353,7 +300,7 @@ struct DeviceInventoryTests {
                 try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
             }).read()
         let joined = try await snapshot.addingCoreDevices(
-            LiveDeviceInventory.readCoreDeviceInventory { Data(#"{"result":{"devices":[]}}"#.utf8) })
+            LiveDeviceInventory.readCoreDeviceInventory { [] })
         let device = try #require(joined.devices.first { $0.id == .simulator(udid: "ready", deviceSetPath: nil) })
         guard case .simulator(let simulator) = device else { Issue.record("Expected a simulator"); return }
         #expect(simulator.lastBootDate == (fails ? nil : boot))
@@ -390,31 +337,30 @@ struct DeviceInventoryTests {
             deviceTypeIdentifier: "phone-type")
     }
 
-    private static let coreDeviceJSON = Data(#"""
-    {"result":{"devices":[
-      {"identifier":"remote-command-id","hardwareProperties":{"udid":"wrong-deprecated-value"},
-       "deviceProperties":{"name":"Wrong Deprecated Name"},"connectionProperties":{"lastConnectionDate":"invalid"},
-       "properties":{"hardware":{"fidelity":"physical","udid":"hardware-udid","productType":"iPhone99,1","marketingName":"Test Hardware","cpuType":{"type":16777228,"subtype":18446744071562067970},"osPlatform":"iOS"},
-         "state":{"name":"Test Phone","bootState":"booted"},
-         "software":{"osVersionNumber":{"stringValue":"27.0"},"osBuildVersions":{"buildVersion":{"name":"27A100","revisionVersion":{"components":"27.0.100"}}}},
-         "connection":{"state":"connected","pairingState":"paired","transportType":"wired","lastConnectionDate":100}},
-       "capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.installapp","name":"Install Application"}]},
-      {"identifier":"vm-command-id","properties":{"hardware":{"fidelity":"virtual","udid":"vm-hardware-udid","productType":"iPhone99,11"},
-         "state":{"name":"Test VM"},"connection":{"state":"unavailable"},
-         "software":{"osBuildVersions":{"buildVersion":{"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B114","revisionVersion":{"components":[24,2,114,0,0],"originalComponentsCount":5,"stringValue":"24.2.114.0.0"},"updateNumberComponent":114}}}},
-       "capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.unpairdevice"}]},
-      {"identifier":"simulator-command-id","properties":{"hardware":{"fidelity":"simulated","udid":"simulator-udid",
-         "cpuType":{"type":16777228,"subtype":0},"osPlatform":"iOS","productType":"iPhone99,2"},
-         "state":{"name":"CoreDevice Simulator Name","bootState":"shutdown","preparednessState":0},
-         "connection":{"state":"disconnected","pairingState":"paired","transportType":"sameMachine","lastConnectionDate":100},
-         "software":{"osBuildVersions":{
-           "buildVersion":{"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B114","revisionVersion":{"components":[24,2,114,0,0],"originalComponentsCount":5,"stringValue":"24.2.114.0.0"},"updateNumberComponent":114},
-           "supplementalBuildVersion":{"factoryIdentifier":9,"majorLetterComponent":"B","majorNumberComponent":24,"name":"24B91016s","revisionVersion":{"components":[24,2,101,6,19],"originalComponentsCount":5,"stringValue":"24.2.101.6.19"},"updateLetterComponent":"s","updateNumberComponent":91016}}}},
-       "capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.customizeuistyle"}]},
-      {"identifier":"coredevice-only-simulator","properties":{"hardware":{"fidelity":"simulated","udid":"coredevice-only-simulator"},
-         "software":{"osBuildVersions":{"buildVersion":{"name":"24B114","revisionVersion":{"components":[24,2,114,0],"originalComponentsCount":4,"stringValue":"24.2.114.0"}}}}}}
-    ]}}
-    """#.utf8)
+    private static let coreDeviceRecords = [
+        CoreDeviceDevice(identifier: "remote-command-id", udid: "hardware-udid", reality: "physical",
+            reportedName: "Test Phone", modelIdentifier: "iPhone99,1", modelName: "Test Hardware",
+            cpuType: .init(type: 16777228, subtype: -2147483646), platform: "iOS", osVersion: "27.0",
+            osBuild: "27A100", connectionState: "connected", pairingState: "paired", transportType: "wired",
+            bootState: "booted", capabilities: ["com.apple.coredevice.feature.installapp"],
+            lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100)),
+        CoreDeviceDevice(identifier: "vm-command-id", udid: "vm-hardware-udid", reality: "virtual",
+            reportedName: "Test VM", modelIdentifier: "iPhone99,11", osBuild: "24B114",
+            osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
+                revisionExtraString: nil, factoryIdentifier: nil),
+            connectionState: "unavailable", capabilities: ["com.apple.coredevice.feature.unpairdevice"]),
+        CoreDeviceDevice(identifier: "simulator-command-id", udid: "simulator-udid", reality: "simulated",
+            reportedName: "CoreDevice Simulator Name", modelIdentifier: "iPhone99,2",
+            cpuType: .init(type: 16777228, subtype: 0), platform: "iOS", osBuild: "24B114",
+            osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 101, 6, 19],
+                revisionExtraString: nil, factoryIdentifier: 9),
+            connectionState: "disconnected", pairingState: "paired", transportType: "sameMachine",
+            bootState: "shutdown", preparednessState: 0,
+            capabilities: ["com.apple.coredevice.feature.customizeuistyle"],
+            lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100)),
+        CoreDeviceDevice(identifier: "coredevice-only-simulator", udid: "coredevice-only-simulator",
+            reality: "simulated", osBuild: "24B114")
+    ]
 
     private static let simulatorJSON = Data(#"""
     {"devicetypes":[{"identifier":"phone-type","productFamily":"iPhone","modelIdentifier":"iPhone99,2"}],

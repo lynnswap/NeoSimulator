@@ -293,8 +293,7 @@ extension SimulatorHostTests {
 
     @Test func aRejectedAppSizeIsReportedOnceOverTheConnectedScreen() async throws {
         _ = NSApplication.shared
-        let data = Data(#"{"result":{"devices":[{"identifier":"fixture-command","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"Fixture"}}}]}}"#.utf8)
-        let device = try #require(CoreDeviceInventoryDecoder.decode(data).first)
+        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let resize = TestAppResizeTransport()
         let primary = TestRemoteScreenTransport(), dedicated = TestRemoteScreenTransport()
         let session = RemoteDeviceScreenSession(device: device, makeResizeTransport: { _ in resize }) { _, _, target in

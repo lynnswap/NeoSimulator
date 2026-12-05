@@ -854,9 +854,9 @@ package final class SimulatorManagerModel {
         Task.immediate { await refreshRemoteInventory() }
     }
 
-    package func refreshRemoteInventory() async {
+    package func refreshRemoteInventory(snapshot: DeviceInventorySnapshot? = nil) async {
         guard !stopping else { return }
-        do { try await registry.refresh(.coreDevice) }
+        do { try await registry.refresh(.coreDevice, snapshot: snapshot) }
         catch { return }
         guard !stopping else { return }
         reconcileDevicePostures()
@@ -1150,9 +1150,10 @@ package final class SimulatorManagerModel {
         let openings = activeDeviceOperations.values.filter { $0.request != nil }.compactMap(\.task)
         cancelPendingOpens()
         registry.stopReading()
-        // Accepted changes finish below, but no child that only reads state can hold them or this wait.
+        // Accepted changes finish below, but inventory and other state reads can be cancelled.
         // Remember the inventory read before its cancellation can race with resuming the session.
         if registry.isReadingInventory(.coreDevice) { pendingInventorySources.insert(.coreDevice) }
+        registry.cancelCoreDeviceInventoryRead()
         controller.stopReads()
         defer { controller.resumeReads() }
         statusRefreshTask?.cancel()
