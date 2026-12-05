@@ -301,13 +301,21 @@ package final class SimulatorScreenRouter {
         let pasteboardRoute = SimulatorPasteboardRoute(services: services, make: makePasteboard)
         // A folding iPhone's guest presents StandBy only for CoreDevice's service, which the canvas's record reaches.
         var standBy: CoreDeviceStandBy?
-        if nativeCanvas != nil {
-            standBy = CoreDeviceStandBy {
-                guard case .supported(let remote) = try await record.answer(for: [CoreDeviceStandBy.feature]) else { return nil }
-                return remote
+        if nativeCanvas != nil, capabilities.supportsStandBy {
+            do {
+                if let bindings = try await CoreDeviceStandBy.Bindings.prepareIfAvailable() {
+                    standBy = CoreDeviceStandBy(bindings: bindings) {
+                        guard case .supported(let remote) = try await record.answer(for: [CoreDeviceStandBy.feature]) else { return nil }
+                        return remote
+                    }
+                }
+            } catch {
+                try Task.checkCancellation()
+                hostLog("Could not prepare StandBy: \(error.localizedDescription)")
             }
-        } else if device.deviceTypeIdentifier == NativeInputPlan.duoDeviceType {
-            capabilities.requestsStandBy = false
+        }
+        if device.deviceTypeIdentifier == NativeInputPlan.duoDeviceType {
+            capabilities.requestsStandBy = standBy != nil
         }
         let connection = try await SimulatorConnection(device: device, screen: screen, runtime: runtime, displays: displays,
                                                        pasteboardRoute: pasteboardRoute, nativeCanvas: nativeCanvas,

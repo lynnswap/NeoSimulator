@@ -1584,6 +1584,15 @@ struct RemoteDeviceScreenTests {
         _ = try await DeviceKitFinder.Bindings(runtime: .shared)
     }
 
+    @Test func standByPreparationAcceptsTheTypedThrowingRequirementWithoutPresentStandBy() async throws {
+        let entry = try await CoreDeviceStandBy.PresentationMethod.resolve { entry in
+            if entry == .present {
+                throw ABIResolutionError.declarationNotFound(.init(machOName: entry.rawValue, language: .swift, kind: .function))
+            }
+        }
+        #expect(entry == .show)
+    }
+
     @Test func nearbyPairingBindingsPrepareWithoutShowingTheSheet() async throws {
         try await CoreDeviceRuntime.loadDeviceKit()
         _ = try await NativeNearbyDevicePairing.Bindings(runtime: .shared)
