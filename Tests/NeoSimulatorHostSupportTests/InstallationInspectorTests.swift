@@ -51,16 +51,16 @@ struct InstallationInspectorTests {
     }
 
     @Test func simulatorCommandsPreserveXcodeSelectionWithoutInvokingInstallingWrapper() async throws {
-        let fixture = try InstallationFixture(simctlExpectedVersion: "9999", coreSimulatorBundleVersion: "1174.9.2")
-        try Data(#"""
+        let fixture = try InstallationFixture()
+        try InstallationFixture.writeExecutable(content: #"""
         #!/bin/sh
         printf install > "$0.install"
         exit 99
-        """#.utf8).write(to: fixture.simctlWrapperURL)
-        try Data(#"""
+        """#, to: fixture.simctlWrapperURL)
+        try InstallationFixture.writeExecutable(content: #"""
         #!/bin/sh
         printf '%s\n' "$DEVELOPER_DIR" "$@"
-        """#.utf8).write(to: fixture.simctlBinaryURL)
+        """#, to: fixture.simctlBinaryURL)
         let output = try await SystemCommandRunner().run(.simctl(
             xcodeURL: fixture.targetXcodeURL, arguments: ["list", "--json"], policy: .uninterrupted,
             coreSimulatorFrameworkURL: fixture.coreSimulatorFrameworkURL
@@ -73,10 +73,10 @@ struct InstallationInspectorTests {
     @Test(arguments: [["boot", "clone"], ["create", "My Watch", "watch-type", "watch-runtime"], ["pair", "watch", "phone"]])
     func simulatorCommandsUseTheRecordedDeviceSet(_ arguments: [String]) async throws {
         let fixture = try InstallationFixture()
-        try Data(#"""
+        try InstallationFixture.writeExecutable(content: #"""
         #!/bin/sh
         printf '%s\n' "$@"
-        """#.utf8).write(to: fixture.simctlBinaryURL)
+        """#, to: fixture.simctlBinaryURL)
         let output = try await SystemCommandRunner().run(.simctl(
             xcodeURL: fixture.targetXcodeURL, arguments: arguments, deviceSetPath: "/custom/XCTestDevices", policy: .uninterrupted,
             coreSimulatorFrameworkURL: fixture.coreSimulatorFrameworkURL
@@ -85,7 +85,7 @@ struct InstallationInspectorTests {
         #expect(output.stdoutText == (["--set", "/custom/XCTestDevices"] + arguments).joined(separator: "\n"))
     }
 
-    @Test func validatesSelectedXcode27AndNeoHostComponents() async throws {
+    @Test func targetXcodeDoesNotRequirePreferenceKeyStrings() async throws {
         let fixture = try InstallationFixture()
         let inspector = makeInspector(fixture)
 
@@ -96,24 +96,28 @@ struct InstallationInspectorTests {
         #expect(xcode.version == (try ToolVersion("27.0")))
         #expect(xcode.buildVersion == "27A5252f")
         #expect(host.applicationURL == fixture.neoHostURL)
-        #expect(host.xcode == xcode)
-        #expect(host.simulatorKitBinaryURL.lastPathComponent == "SimulatorKit")
-        #expect(
-            host.idePlaygroundSimulatorBinaryURL.lastPathComponent
-                == "IDEPlaygroundSimulator"
+    }
+
+    @Test func neoHostAcceptsDifferentWrapperQuoting() async throws {
+        let fixture = try InstallationFixture()
+        try InstallationFixture.writeExecutable(
+            content: "#!/bin/zsh\nEXPECTED_VERSION='642.15'\n", to: fixture.devicectlWrapperURL
         )
-        #expect(host.coreSimulatorBinaryURL.lastPathComponent == "CoreSimulator")
-        #expect(host.coreSimulatorVersion == "1171.6")
-        #expect(host.simctlWrapperURL == fixture.simctlWrapperURL)
-        #expect(host.simctlBinaryURL == fixture.simctlBinaryURL)
-        #expect(host.coreDeviceBinaryURL.lastPathComponent == "CoreDevice")
-        #expect(host.coreDeviceVersion == "642.15")
-        #expect(host.devicectlWrapperURL == fixture.devicectlWrapperURL)
-        #expect(host.devicectlBinaryURL == fixture.devicectlBinaryURL)
-        #expect(
-            host.simulatorCoreDevicePluginBinaryURL
-                == fixture.simulatorCoreDevicePluginBinaryURL
+        let inspector = makeInspector(fixture)
+        let xcode = try await inspector.validatedTargetXcode()
+
+        #expect(try await inspector.validatedNeoHost(for: xcode).applicationURL == fixture.neoHostURL)
+    }
+
+    @Test func neoHostAcceptsAnUnrelatedPathStringInATool() async throws {
+        let fixture = try InstallationFixture()
+        try InstallationFixture.writeExecutable(
+            content: "#!/bin/sh\n# @rpath/DeviceKit.framework/Versions/A/DeviceKit\n", to: fixture.devicectlBinaryURL
         )
+        let inspector = makeInspector(fixture)
+        let xcode = try await inspector.validatedTargetXcode()
+
+        #expect(try await inspector.validatedNeoHost(for: xcode).applicationURL == fixture.neoHostURL)
     }
 
     @Test func rejectsXcode26() async throws {
@@ -131,12 +135,10 @@ struct InstallationInspectorTests {
         }
     }
 
-    @Test func acceptsXcode28WhenTheVerifiedSurfaceMatches() async throws {
+    @Test func acceptsXcode28WhenTheRuntimeProbePasses() async throws {
         let fixture = try InstallationFixture(
             targetVersion: "28.0",
-            targetBuild: "28A100",
-            simctlExpectedVersion: "1280.1",
-            devicectlExpectedVersion: "700.2"
+            targetBuild: "28A100"
         )
         let inspector = makeInspector(fixture)
 
@@ -144,9 +146,7 @@ struct InstallationInspectorTests {
         let host = try await inspector.validatedNeoHost(for: xcode)
 
         #expect(xcode.version == (try ToolVersion("28.0")))
-        #expect(host.xcode == xcode)
-        #expect(host.coreSimulatorVersion == "1280.1")
-        #expect(host.coreDeviceVersion == "700.2")
+        #expect(host.applicationURL == fixture.neoHostURL)
     }
 
     @Test func selectedXcodeMustBeIntactAppleSignedCode() async throws {
@@ -199,17 +199,6 @@ struct InstallationInspectorTests {
         }
     }
 
-    @Test func rejectsXcodeWhenThePreferenceSurfaceDisappears() async throws {
-        let fixture = try InstallationFixture(includeHiddenKey: false)
-
-        do {
-            _ = try await makeInspector(fixture).validatedTargetXcode()
-            Issue.record("expected missing key to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "xcode-preference-key")
-        }
-    }
-
     @Test func rejectsXcodeWhenDeviceHubIsNotLaunchable() async throws {
         let fixture = try InstallationFixture()
         let executableURL = fixture.targetXcodeURL
@@ -222,17 +211,6 @@ struct InstallationInspectorTests {
             Issue.record("expected missing Device Hub executable to fail")
         } catch let error as HostOperationError {
             #expect(error.identifier == "device-hub-executable")
-        }
-    }
-
-    @Test func rejectsXcodeWhenTheDeviceHubPreferenceSurfaceDisappears() async throws {
-        let fixture = try InstallationFixture(includeDeviceHubKey: false)
-
-        do {
-            _ = try await makeInspector(fixture).validatedTargetXcode()
-            Issue.record("expected missing Device Hub key to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "device-hub-preference-key")
         }
     }
 
@@ -285,80 +263,11 @@ struct InstallationInspectorTests {
         }
     }
 
-    @Test func actualRuntimeProbeDecidesCompatibilityAcrossInstalledFrameworkVersions() async throws {
-        let fixture = try InstallationFixture(coreSimulatorXcodeMajorVersion: 28, coreDeviceXcodeMajorVersion: 28, simulatorCoreDevicePluginXcodeMajorVersion: 28, coreSimulatorBundleVersion: "1171.5", coreDeviceBundleVersion: "642.14", simulatorCoreDevicePluginBundleVersion: "1171.8")
+    @Test func actualRuntimeProbeDecidesCompatibilityAcrossCoreSimulatorVersions() async throws {
+        let fixture = try InstallationFixture(coreSimulatorXcodeMajorVersion: 28, coreSimulatorBundleVersion: "1171.5")
         let inspector = makeInspector(fixture)
         let xcode = try await inspector.validatedTargetXcode()
-        #expect(try await inspector.validatedNeoHost(for: xcode).xcode == xcode)
-    }
-
-    @Test func missingWrapperIsRejected() async throws {
-        let fixture = try InstallationFixture()
-        try FileManager.default.removeItem(at: fixture.simctlWrapperURL)
-        let inspector = makeInspector(fixture)
-        let xcode = try await inspector.validatedTargetXcode()
-
-        do {
-            _ = try await inspector.validatedNeoHost(for: xcode)
-            Issue.record("expected missing simctl wrapper to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "simctl-wrapper")
-        }
-    }
-
-    @Test func changedWrapperAssignmentFormatIsRejected() async throws {
-        let fixture = try InstallationFixture()
-        try overwrite(
-            "#!/bin/zsh\nEXPECTED_VERSION = \"642.15\"\n",
-            at: fixture.devicectlWrapperURL
-        )
-        let inspector = makeInspector(fixture)
-        let xcode = try await inspector.validatedTargetXcode()
-
-        do {
-            _ = try await inspector.validatedNeoHost(for: xcode)
-            Issue.record("expected changed devicectl wrapper format to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "devicectl-wrapper-version")
-        }
-    }
-
-    @Test func nonnumericWrapperVersionIsRejected() async throws {
-        let fixture = try InstallationFixture()
-        try overwrite(
-            "#!/bin/zsh\nEXPECTED_VERSION=\"642.beta\"\n",
-            at: fixture.devicectlWrapperURL
-        )
-        let inspector = makeInspector(fixture)
-        let xcode = try await inspector.validatedTargetXcode()
-
-        do {
-            _ = try await inspector.validatedNeoHost(for: xcode)
-            Issue.record("expected nonnumeric devicectl version to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "devicectl-wrapper-version")
-        }
-    }
-
-    @Test func ambiguousWrapperVersionAssignmentsAreRejected() async throws {
-        let fixture = try InstallationFixture()
-        try overwrite(
-            """
-            #!/bin/bash
-            EXPECTED_VERSION="1171.6"
-            export EXPECTED_VERSION="1171.7"
-            """,
-            at: fixture.simctlWrapperURL
-        )
-        let inspector = makeInspector(fixture)
-        let xcode = try await inspector.validatedTargetXcode()
-
-        do {
-            _ = try await inspector.validatedNeoHost(for: xcode)
-            Issue.record("expected ambiguous simctl wrapper version to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "simctl-wrapper-version")
-        }
+        #expect(try await inspector.validatedNeoHost(for: xcode).applicationURL == fixture.neoHostURL)
     }
 
     @Test func directSimctlMustBeIntactAppleSignedCode() async throws {
@@ -407,49 +316,6 @@ struct InstallationInspectorTests {
             Issue.record("expected invalid simulator plugin signature to fail")
         } catch let error as HostOperationError {
             #expect(error.identifier == "code-signature")
-        }
-    }
-
-    @Test func devicectlMustNotLinkDeviceKitOrDeviceHub() async throws {
-        for fragment in [
-            "@rpath/DeviceKit.framework/Versions/A/DeviceKit",
-            "/Applications/Xcode.app/Contents/Applications/DeviceHub.app/Contents/MacOS/DeviceHub",
-        ] {
-            let fixture = try InstallationFixture()
-            try overwrite(fragment, at: fixture.devicectlBinaryURL)
-            let inspector = makeInspector(fixture)
-            let xcode = try await inspector.validatedTargetXcode()
-
-            do {
-                _ = try await inspector.validatedNeoHost(for: xcode)
-                Issue.record("expected forbidden devicectl linkage to fail")
-            } catch let error as HostOperationError {
-                #expect(error.identifier == "devicectl-linkage")
-            }
-        }
-    }
-
-    @Test func simulatorCoreDevicePluginMustNotLinkDeviceKitOrDeviceHub() async throws {
-        for fragment in [
-            "@rpath/DeviceKit.framework/Versions/A/DeviceKit",
-            "/Applications/Xcode.app/Contents/Applications/DeviceHub.app/Contents/MacOS/DeviceHub",
-        ] {
-            let fixture = try InstallationFixture()
-            try overwrite(
-                fragment,
-                at: fixture.simulatorCoreDevicePluginBinaryURL
-            )
-            let inspector = makeInspector(fixture)
-            let xcode = try await inspector.validatedTargetXcode()
-
-            do {
-                _ = try await inspector.validatedNeoHost(for: xcode)
-                Issue.record("expected forbidden simulator plugin linkage to fail")
-            } catch let error as HostOperationError {
-                #expect(
-                    error.identifier == "simulator-core-device-plugin-linkage"
-                )
-            }
         }
     }
 
@@ -523,10 +389,6 @@ struct InstallationInspectorTests {
                 )
             }
         )
-    }
-
-    private func overwrite(_ content: String, at url: URL) throws {
-        try Data(content.utf8).write(to: url)
     }
 }
 

@@ -308,6 +308,16 @@ struct DeviceInventoryTests {
         #expect(try await missing.selectedXcodeIfUsable() == nil)
     }
 
+    @Test func discoveryKeepsXcodesFoundBeforeAnUnreadableLocation() async throws {
+        let fixture = try InstallationFixture()
+        let inspector = XcodeInstallationInspector(environment: [:], readSelection: { throw CocoaError(.fileNoSuchFile) })
+        let regularFile = fixture.targetXcodeURL.appendingPathComponent("Contents/Info.plist")
+
+        let installations = try await inspector.discoverXcodes(searchLocations: [fixture.applicationsURL, regularFile])
+
+        #expect(installations.map(\.applicationURL) == [fixture.targetXcodeURL])
+    }
+
     @Test func testingCatalogFailurePreservesNormalDevicesAndReportsItsExactSource() async throws {
         let newer = URL(fileURLWithPath: "/Applications/Xcode-New.app")
         let older = URL(fileURLWithPath: "/Applications/Xcode-Old.app")

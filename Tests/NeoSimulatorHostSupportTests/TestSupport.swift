@@ -231,17 +231,9 @@ struct InstallationFixture {
     init(
         targetVersion: String = "27.0",
         targetBuild: String = "27A5252f",
-        includeHiddenKey: Bool = true,
-        includeDeviceHubKey: Bool = true,
         includeNeoHost: Bool = true,
         coreSimulatorXcodeMajorVersion: Int? = nil,
-        coreDeviceXcodeMajorVersion: Int? = nil,
-        simulatorCoreDevicePluginXcodeMajorVersion: Int? = nil,
-        simctlExpectedVersion: String = "1171.6",
-        devicectlExpectedVersion: String = "642.15",
-        coreSimulatorBundleVersion: String? = nil,
-        coreDeviceBundleVersion: String? = nil,
-        simulatorCoreDevicePluginBundleVersion: String? = nil
+        coreSimulatorBundleVersion: String = "1171.6"
     ) throws {
         directory = try TemporaryTestDirectory()
         applicationsURL = directory.url.appendingPathComponent(
@@ -261,10 +253,6 @@ struct InstallationFixture {
             at: targetXcodeURL,
             version: targetVersion,
             build: targetBuild,
-            includeHiddenKey: includeHiddenKey,
-            includeDeviceHubKey: includeDeviceHubKey,
-            simctlExpectedVersion: simctlExpectedVersion,
-            devicectlExpectedVersion: devicectlExpectedVersion,
             dtXcode: dtXcode
         )
 
@@ -278,54 +266,43 @@ struct InstallationFixture {
             bundleIdentifier: ToolConstants.coreSimulatorBundleIdentifier,
             executable: "CoreSimulator",
             dtXcode: coreMajor * 100,
-            bundleVersion: coreSimulatorBundleVersion ?? simctlExpectedVersion,
+            bundleVersion: coreSimulatorBundleVersion,
             binaryContent: ["fixture-core-simulator"]
         )
-        let simctlBinaryURL = coreSimulatorFrameworkURL.appendingPathComponent(
-            DeviceToolPaths.simctlBinary
-        )
-        try Self.writeExecutable(
-            content: "fixture-simctl",
-            to: simctlBinaryURL
-        )
-
         coreDeviceFrameworkURL = directory.url.appendingPathComponent(
             "Library/Developer/PrivateFrameworks/CoreDevice.framework",
             isDirectory: true
         )
-        let coreDeviceMajor = coreDeviceXcodeMajorVersion ?? targetMajor
         try Self.makeFramework(
             at: coreDeviceFrameworkURL,
             bundleIdentifier: ToolConstants.coreDeviceBundleIdentifier,
             executable: "CoreDevice",
-            dtXcode: coreDeviceMajor * 100,
-            bundleVersion: coreDeviceBundleVersion ?? devicectlExpectedVersion,
+            dtXcode: dtXcode,
+            bundleVersion: "1",
             binaryContent: ["fixture-core-device"]
         )
-        let devicectlBinaryURL = coreDeviceFrameworkURL.appendingPathComponent(
-            DeviceToolPaths.devicectlBinary
+        let pluginURL = coreDeviceFrameworkURL.appendingPathComponent(
+            ToolConstants.simulatorCoreDevicePluginPath,
+            isDirectory: true
+        )
+        try Self.writePropertyList(
+            [
+                "CFBundleIdentifier": ToolConstants.simulatorCoreDevicePluginBundleIdentifier,
+                "CFBundleExecutable": "SimulatorCoreDevicePlugin",
+            ],
+            to: pluginURL.appendingPathComponent("Contents/Info.plist")
         )
         try Self.writeExecutable(
-            content: "fixture-devicectl",
-            to: devicectlBinaryURL
-        )
-        let simulatorCoreDevicePluginURL = coreDeviceFrameworkURL
-            .appendingPathComponent(
-                ToolConstants.simulatorCoreDevicePluginPath,
-                isDirectory: true
-            )
-        try Self.makeSimulatorCoreDevicePlugin(
-            at: simulatorCoreDevicePluginURL,
-            dtXcode: (simulatorCoreDevicePluginXcodeMajorVersion ?? targetMajor)
-                * 100,
-            bundleVersion: simulatorCoreDevicePluginBundleVersion
-                ?? simctlExpectedVersion
+            content: "fixture-simulator-core-device-plugin",
+            to: pluginURL.appendingPathComponent("Contents/MacOS/SimulatorCoreDevicePlugin")
         )
 
         neoHostURL = directory.url.appendingPathComponent(
             "prefix/Applications/NeoSimulatorRenderer.app",
             isDirectory: true
         )
+        try Self.writeExecutable(content: "fixture-simctl", to: simctlBinaryURL)
+        try Self.writeExecutable(content: "fixture-devicectl", to: devicectlBinaryURL)
         if includeNeoHost {
             try Self.makeNeoHost(at: neoHostURL)
         }
@@ -336,11 +313,11 @@ struct InstallationFixture {
     }
 
     var simctlWrapperURL: URL {
-        targetXcodeURL.appendingPathComponent(ToolConstants.simctlWrapperPath)
+        developerDirectoryURL.appendingPathComponent("usr/bin/simctl")
     }
 
     var devicectlWrapperURL: URL {
-        targetXcodeURL.appendingPathComponent(ToolConstants.devicectlWrapperPath)
+        developerDirectoryURL.appendingPathComponent("usr/bin/devicectl")
     }
 
     var simctlBinaryURL: URL {
@@ -350,22 +327,7 @@ struct InstallationFixture {
     }
 
     var devicectlBinaryURL: URL {
-        coreDeviceFrameworkURL.appendingPathComponent(
-            DeviceToolPaths.devicectlBinary
-        )
-    }
-
-    var simulatorCoreDevicePluginURL: URL {
-        coreDeviceFrameworkURL.appendingPathComponent(
-            ToolConstants.simulatorCoreDevicePluginPath,
-            isDirectory: true
-        )
-    }
-
-    var simulatorCoreDevicePluginBinaryURL: URL {
-        simulatorCoreDevicePluginURL.appendingPathComponent(
-            "Contents/MacOS/SimulatorCoreDevicePlugin"
-        )
+        coreDeviceFrameworkURL.appendingPathComponent(DeviceToolPaths.devicectlBinary)
     }
 
     var neoHostExecutableURL: URL {
@@ -378,22 +340,9 @@ struct InstallationFixture {
         at url: URL,
         version: String,
         build: String,
-        includeHiddenKey: Bool,
-        includeDeviceHubKey: Bool,
-        simctlExpectedVersion: String,
-        devicectlExpectedVersion: String,
         dtXcode: Int
     ) throws {
         try makeXcodeBase(at: url, version: version, build: build)
-
-        try writeExecutable(
-            content: "#!/bin/bash\nEXPECTED_VERSION=\"\(simctlExpectedVersion)\"\n",
-            to: url.appendingPathComponent(ToolConstants.simctlWrapperPath)
-        )
-        try writeExecutable(
-            content: "#!/bin/zsh\nEXPECTED_VERSION=\"\(devicectlExpectedVersion)\"\n",
-            to: url.appendingPathComponent(ToolConstants.devicectlWrapperPath)
-        )
 
         let deviceHubURL = url.appendingPathComponent(ToolConstants.deviceHubPath, isDirectory: true)
         try writePropertyList(
@@ -429,18 +378,8 @@ struct InstallationFixture {
             executable: "DeviceKit",
             dtXcode: dtXcode,
             bundleVersion: "1",
-            binaryContent: [includeDeviceHubKey ? ToolConstants.deviceHubPreference.key : "missing-key"]
+            binaryContent: ["fixture-device-kit"]
         )
-
-        let binaryURL = url.appendingPathComponent(ToolConstants.ideIOSSupportCorePath)
-        try FileManager.default.createDirectory(
-            at: binaryURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let content = includeHiddenKey
-            ? "prefix\(ToolConstants.xcodePreference.key)suffix"
-            : "missing-key"
-        try Data(content.utf8).write(to: binaryURL)
 
         try makeFramework(
             at: url.appendingPathComponent(
@@ -508,28 +447,6 @@ struct InstallationFixture {
         )
     }
 
-    private static func makeSimulatorCoreDevicePlugin(
-        at url: URL,
-        dtXcode: Int,
-        bundleVersion: String
-    ) throws {
-        try writePropertyList(
-            [
-                "CFBundleIdentifier": ToolConstants.simulatorCoreDevicePluginBundleIdentifier,
-                "CFBundleExecutable": "SimulatorCoreDevicePlugin",
-                "CFBundleVersion": bundleVersion,
-                "DTXcode": String(dtXcode),
-            ],
-            to: url.appendingPathComponent("Contents/Info.plist")
-        )
-        try writeExecutable(
-            content: "fixture-simulator-core-device-plugin",
-            to: url.appendingPathComponent(
-                "Contents/MacOS/SimulatorCoreDevicePlugin"
-            )
-        )
-    }
-
     private static func makeNeoHost(at url: URL) throws {
         try writePropertyList(
             [
@@ -546,7 +463,7 @@ struct InstallationFixture {
         )
     }
 
-    private static func writeExecutable(content: String, to url: URL) throws {
+    static func writeExecutable(content: String, to url: URL) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -584,7 +501,6 @@ struct ControllerFixture {
     init(
         initialState: ManagedPreferenceState = .deviceHub,
         targetVersion: String = "27.0",
-        includeHiddenKey: Bool = true,
         includeNeoHost: Bool = true,
         neoHostRuntimeValidationStatus: Int32 = 0,
         effectiveUserID: uid_t = 501,
@@ -592,7 +508,6 @@ struct ControllerFixture {
     ) throws {
         installations = try InstallationFixture(
             targetVersion: targetVersion,
-            includeHiddenKey: includeHiddenKey,
             includeNeoHost: includeNeoHost
         )
         stateDirectory = try TemporaryTestDirectory()

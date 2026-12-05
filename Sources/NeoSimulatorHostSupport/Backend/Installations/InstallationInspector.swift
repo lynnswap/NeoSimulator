@@ -1,14 +1,8 @@
 import NeoSimulatorDeviceIO
 import NeoSimulatorKit
-import Darwin
 import Foundation
 
 package struct InstallationInspector {
-    private static let forbiddenCoreDeviceLoadPathFragments = [
-        "/DeviceKit.framework/",
-        "/DeviceHub.app/",
-    ]
-
     private let runner: any CommandRunning
     private let fileManager: FileManager
     package let xcodes: XcodeInstallationInspector
@@ -80,7 +74,7 @@ package struct InstallationInspector {
             at: deviceHubImplementationURL,
             identifier: "device-hub-implementation"
         )
-        let deviceKitBinaryURL = try validatedFrameworkBinary(
+        try validateFramework(
             at: xcode.applicationURL.appendingPathComponent(
                 ToolConstants.deviceKitPath,
                 isDirectory: true
@@ -88,43 +82,13 @@ package struct InstallationInspector {
             expectedBundleIdentifier: ToolConstants.deviceKitBundleIdentifier,
             identifier: "device-kit"
         )
-        try validateSurface(
-            of: deviceKitBinaryURL,
-            requiredStrings: [ToolConstants.deviceHubPreference.key],
-            identifier: "device-hub-preference-key",
-            description: "Device Hub in Xcode \(xcode.version) build \(xcode.buildVersion)"
-        )
-
-        let xcodeProbeURL = xcode.applicationURL
-            .appendingPathComponent(ToolConstants.ideIOSSupportCorePath)
-        try validateSurface(
-            of: xcodeProbeURL,
-            requiredStrings: [ToolConstants.xcodePreference.key],
-            identifier: "xcode-preference-key",
-            description: "Xcode \(xcode.version) build \(xcode.buildVersion)"
-        )
         return xcode
     }
 
     package nonisolated(nonsending) func validatedNeoHost(
         for xcode: XcodeInstallation
     ) async throws -> NeoHostInstallation {
-        let simctlWrapperURL = xcode.applicationURL.appendingPathComponent(
-            ToolConstants.simctlWrapperPath
-        )
-        let coreSimulatorVersion = try expectedVersion(
-            inWrapperAt: simctlWrapperURL,
-            identifier: "simctl-wrapper"
-        )
-        let devicectlWrapperURL = xcode.applicationURL.appendingPathComponent(
-            ToolConstants.devicectlWrapperPath
-        )
-        let coreDeviceVersion = try expectedVersion(
-            inWrapperAt: devicectlWrapperURL,
-            identifier: "devicectl-wrapper"
-        )
-
-        let simulatorKitBinaryURL = try validatedFrameworkBinary(
+        try validateFramework(
             at: xcode.applicationURL.appendingPathComponent(
                 ToolConstants.simulatorKitPath,
                 isDirectory: true
@@ -132,7 +96,7 @@ package struct InstallationInspector {
             expectedBundleIdentifier: ToolConstants.simulatorKitBundleIdentifier,
             identifier: "simulator-kit"
         )
-        let idePlaygroundSimulatorBinaryURL = try validatedFrameworkBinary(
+        try validateFramework(
             at: xcode.applicationURL.appendingPathComponent(
                 ToolConstants.idePlaygroundSimulatorPath,
                 isDirectory: true
@@ -140,50 +104,32 @@ package struct InstallationInspector {
             expectedBundleIdentifier: ToolConstants.idePlaygroundSimulatorBundleIdentifier,
             identifier: "ide-playground-simulator"
         )
-        let coreSimulatorBinaryURL = try validatedFrameworkBinary(
+        try validateFramework(
             at: coreSimulatorFrameworkURL,
             expectedBundleIdentifier: ToolConstants.coreSimulatorBundleIdentifier,
             identifier: "core-simulator"
         )
-        let simctlBinaryURL = coreSimulatorFrameworkURL.appendingPathComponent(
-            DeviceToolPaths.simctlBinary
-        )
         try validateAppleExecutable(
-            at: simctlBinaryURL,
+            at: coreSimulatorFrameworkURL.appendingPathComponent(DeviceToolPaths.simctlBinary),
             expectedIdentifier: ToolConstants.simctlBundleIdentifier,
             identifier: "simctl"
         )
 
-        let coreDeviceBinaryURL = try validatedFrameworkBinary(
+        try validateFramework(
             at: coreDeviceFrameworkURL,
             expectedBundleIdentifier: ToolConstants.coreDeviceBundleIdentifier,
             identifier: "core-device"
         )
-        let devicectlBinaryURL = coreDeviceFrameworkURL.appendingPathComponent(
-            DeviceToolPaths.devicectlBinary
-        )
         try validateAppleExecutable(
-            at: devicectlBinaryURL,
+            at: coreDeviceFrameworkURL.appendingPathComponent(DeviceToolPaths.devicectlBinary),
             expectedIdentifier: ToolConstants.devicectlBundleIdentifier,
             identifier: "devicectl"
         )
-        try rejectForbiddenLoadPaths(
-            in: devicectlBinaryURL,
-            identifier: "devicectl-linkage"
-        )
-
-        let simulatorCoreDevicePluginURL = coreDeviceFrameworkURL
-            .appendingPathComponent(
+        try validateSimulatorCoreDevicePlugin(
+            at: coreDeviceFrameworkURL.appendingPathComponent(
                 ToolConstants.simulatorCoreDevicePluginPath,
                 isDirectory: true
             )
-        let simulatorCoreDevicePluginBinaryURL =
-            try validatedSimulatorCoreDevicePlugin(
-                at: simulatorCoreDevicePluginURL
-            )
-        try rejectForbiddenLoadPaths(
-            in: simulatorCoreDevicePluginBinaryURL,
-            identifier: "simulator-core-device-plugin-linkage"
         )
 
         let applicationURL = neoHostApplicationURL()
@@ -197,21 +143,7 @@ package struct InstallationInspector {
             xcode: xcode
         )
 
-        return NeoHostInstallation(
-            applicationURL: applicationURL,
-            xcode: xcode,
-            simulatorKitBinaryURL: simulatorKitBinaryURL,
-            idePlaygroundSimulatorBinaryURL: idePlaygroundSimulatorBinaryURL,
-            coreSimulatorBinaryURL: coreSimulatorBinaryURL,
-            coreSimulatorVersion: coreSimulatorVersion,
-            simctlWrapperURL: simctlWrapperURL,
-            simctlBinaryURL: simctlBinaryURL,
-            coreDeviceBinaryURL: coreDeviceBinaryURL,
-            coreDeviceVersion: coreDeviceVersion,
-            devicectlWrapperURL: devicectlWrapperURL,
-            devicectlBinaryURL: devicectlBinaryURL,
-            simulatorCoreDevicePluginBinaryURL: simulatorCoreDevicePluginBinaryURL
-        )
+        return NeoHostInstallation(applicationURL: applicationURL)
     }
 
     package func neoHostApplicationURL() -> URL {
@@ -250,84 +182,11 @@ package struct InstallationInspector {
         return executableURL
     }
 
-    private func expectedVersion(
-        inWrapperAt wrapperURL: URL,
-        identifier: String
-    ) throws -> String {
-        try requireExecutable(at: wrapperURL, identifier: identifier)
-        let data = try binaryData(
-            at: wrapperURL,
-            identifier: "\(identifier)-version"
-        )
-        guard let source = String(data: data, encoding: .utf8) else {
-            throw HostOperationError.unavailable(
-                "\(identifier)-version",
-                "\(wrapperURL.path) is not a UTF-8 wrapper script"
-            )
-        }
-
-        let assignmentLines = source.split(
-            separator: "\n",
-            omittingEmptySubsequences: false
-        ).filter(isExpectedVersionAssignment)
-        let prefix = "EXPECTED_VERSION=\""
-        guard assignmentLines.count == 1,
-              let assignment = assignmentLines.first,
-              assignment.hasPrefix(prefix),
-              assignment.hasSuffix("\"")
-        else {
-            throw HostOperationError.unavailable(
-                "\(identifier)-version",
-                "\(wrapperURL.path) must contain exactly one EXPECTED_VERSION=\"<numeric version>\" literal"
-            )
-        }
-
-        let valueStart = assignment.index(
-            assignment.startIndex,
-            offsetBy: prefix.count
-        )
-        let valueEnd = assignment.index(before: assignment.endIndex)
-        let version = String(assignment[valueStart..<valueEnd])
-        let components = version.split(
-            separator: ".",
-            omittingEmptySubsequences: false
-        )
-        guard !components.isEmpty,
-              components.allSatisfy({ component in
-                  !component.isEmpty
-                      && component.utf8.allSatisfy { byte in
-                          byte >= 48 && byte <= 57
-                      }
-              })
-        else {
-            throw HostOperationError.unavailable(
-                "\(identifier)-version",
-                "\(wrapperURL.path) has an invalid EXPECTED_VERSION literal"
-            )
-        }
-        return version
-    }
-
-    private func isExpectedVersionAssignment(_ line: Substring) -> Bool {
-        let trimmed = line.drop { character in
-            character == " " || character == "\t"
-        }
-        guard !trimmed.hasPrefix("#"),
-              let nameRange = trimmed.range(of: "EXPECTED_VERSION")
-        else {
-            return false
-        }
-        let suffix = trimmed[nameRange.upperBound...].drop { character in
-            character == " " || character == "\t"
-        }
-        return suffix.hasPrefix("=")
-    }
-
-    private func validatedFrameworkBinary(
+    private func validateFramework(
         at frameworkURL: URL,
         expectedBundleIdentifier: String,
         identifier: String
-    ) throws -> URL {
+    ) throws {
         let infoURL = frameworkURL.appendingPathComponent(
             "Versions/A/Resources/Info.plist"
         )
@@ -359,12 +218,9 @@ package struct InstallationInspector {
             at: executableURL,
             identifier: "\(identifier)-executable"
         )
-        return executableURL
     }
 
-    private func validatedSimulatorCoreDevicePlugin(
-        at pluginURL: URL
-    ) throws -> URL {
+    private func validateSimulatorCoreDevicePlugin(at pluginURL: URL) throws {
         let infoURL = pluginURL.appendingPathComponent("Contents/Info.plist")
         guard fileManager.isReadableFile(atPath: infoURL.path) else {
             throw HostOperationError.unavailable(
@@ -395,7 +251,6 @@ package struct InstallationInspector {
             at: executableURL,
             identifier: "simulator-core-device-plugin-executable"
         )
-        return executableURL
     }
 
     private func validateAppleExecutable(
@@ -408,38 +263,6 @@ package struct InstallationInspector {
             executableURL,
             expectedIdentifier
         )
-    }
-
-    private func rejectForbiddenLoadPaths(
-        in binaryURL: URL,
-        identifier: String
-    ) throws {
-        let binary = try binaryData(at: binaryURL, identifier: identifier)
-        for fragment in Self.forbiddenCoreDeviceLoadPathFragments {
-            guard binary.range(of: Data(fragment.utf8)) == nil else {
-                throw HostOperationError.unavailable(
-                    identifier,
-                    "\(binaryURL.path) requires forbidden DeviceKit/Device Hub component \(fragment)"
-                )
-            }
-        }
-    }
-
-    private func validateSurface(
-        of binaryURL: URL,
-        requiredStrings: [String],
-        identifier: String,
-        description: String
-    ) throws {
-        let binary = try binaryData(at: binaryURL, identifier: identifier)
-        for requiredString in requiredStrings {
-            guard binary.range(of: Data(requiredString.utf8)) != nil else {
-                throw HostOperationError.unavailable(
-                    identifier,
-                    "\(description) no longer contains the required private surface \(requiredString)"
-                )
-            }
-        }
     }
 
     private nonisolated(nonsending) func validateNeoHostRuntime(
@@ -475,23 +298,6 @@ package struct InstallationInspector {
             throw HostOperationError.unavailable(
                 identifier,
                 "missing executable at \(url.path)"
-            )
-        }
-    }
-
-    private func binaryData(at url: URL, identifier: String) throws -> Data {
-        guard fileManager.isReadableFile(atPath: url.path) else {
-            throw HostOperationError.unavailable(
-                identifier,
-                "missing readable binary at \(url.path)"
-            )
-        }
-        do {
-            return try Data(contentsOf: url, options: .mappedIfSafe)
-        } catch {
-            throw HostOperationError.io(
-                identifier,
-                "could not read \(url.path): \(error.localizedDescription)"
             )
         }
     }
