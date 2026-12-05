@@ -785,7 +785,7 @@ package final class SimulatorManagerModel {
             return
         }
         async let remote: Void = refreshRemoteInventory()
-        await refreshCatalog()
+        await refreshSimulators()
         await remote
     }
 

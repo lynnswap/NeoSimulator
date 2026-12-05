@@ -51,6 +51,24 @@ extension ManagerModelTests {
         #expect(model.backgroundIssue == nil)
     }
 
+    @Test(.timeLimit(.minutes(1))) func overlappingRefreshesShareTheNextSimulatorRead() async throws {
+        let source = ManagerModelSource(devices: [simulator()])
+        let model = SimulatorManagerModel(source: source)
+        model.registry.stopReading()
+        var events = source.events.makeAsyncIterator()
+        await source.holdInventoryReads()
+        let first = Task.immediate { await model.refresh() }
+        #expect(await events.next() == .inventory)
+        let second = Task.immediate { await model.refresh() }
+        let third = Task.immediate { await model.refresh() }
+        await source.completeInventoryRead()
+        await first.value
+        await second.value
+        await third.value
+
+        #expect(await source.simulatorInventoryReadCount == 2)
+    }
+
     @Test func startingASimulatorPublishesItsCoreDeviceCapabilitiesFromItsOwnChange() async throws {
         @MainActor final class RecordChanges: DeviceInventoryChangeSource {
             let membership = AsyncStream<Void>.makeStream()

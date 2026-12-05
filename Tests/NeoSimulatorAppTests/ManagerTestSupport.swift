@@ -86,6 +86,7 @@ actor ManagerModelSource: SimulatorManagerSource {
     private let continuation: AsyncStream<Event>.Continuation
     private var devices: [InventoryDevice]
     private(set) var coreDeviceInventoryReadCount = 0
+    private(set) var simulatorInventoryReadCount = 0
     private var inspectorResponse: String?
     private var holdsInspectorReads = false
     private var inspectorReads: [(device: DeviceInventoryID, finished: CheckedContinuation<CommandOutput, any Error>)] = []
@@ -162,6 +163,7 @@ actor ManagerModelSource: SimulatorManagerSource {
     }
     func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot {
         if source == .coreDevice { coreDeviceInventoryReadCount += 1 }
+        else { simulatorInventoryReadCount += 1 }
         if source == heldRead?.inventorySource { try await readThroughHeldCommand() }
         if source == .coreDevice, let coreDeviceInitialization {
             continuation.yield(.coreDeviceInventory)

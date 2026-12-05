@@ -184,13 +184,9 @@ package enum LiveDeviceInventory {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            return failedCoreDeviceInventory(error)
+            NSLog("NeoSimulator physical device inventory: %@", error.localizedDescription)
+            return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: error)])
         }
-    }
-
-    static func failedCoreDeviceInventory(_ error: any Error) -> DeviceInventorySnapshot {
-        NSLog("NeoSimulator physical device inventory: %@", error.localizedDescription)
-        return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: error)])
     }
 
     static func coreDeviceInventory(_ records: [CoreDeviceDevice]) -> DeviceInventorySnapshot {

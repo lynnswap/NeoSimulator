@@ -77,20 +77,23 @@ import Testing
         await observation.stop()
     }
 
-    @Test(.timeLimit(.minutes(1))) func aFailedDeviceRecordReadPublishesOneCoreDeviceIssue() async throws {
+    @Test(.timeLimit(.minutes(1))) func aFailedDeviceRecordReadReportsObservationFailure() async throws {
         let source = TestInventoryChanges()
         let observation = DeviceInventoryObservation(source: source)
         let phone = TestInventoryChanges.Member(.init(identifier: "phone", reality: "physical"))
-        let (changes, changed) = AsyncStream<DeviceInventorySnapshot>.makeStream()
-        observation.onChange = { changed.yield($0) }
+        let (changes, changed) = AsyncStream<Result<DeviceInventorySnapshot, any Error>>.makeStream()
+        observation.onChange = { changed.yield(.success($0)) }
+        observation.onError = { changed.yield(.failure($0)) }
         var iterator = changes.makeAsyncIterator()
         try await observation.start()
         source.events.yield(["phone": phone.member])
-        #expect(await iterator.next()?.devices.isEmpty == true)
-        #expect(await iterator.next()?.devices.map(\.id) == [.coreDevice("phone")])
-        phone.readFailure = InventoryStreamFailure.disconnected("record unavailable")
+        #expect(try await iterator.next()?.get().devices.isEmpty == true)
+        #expect(try await iterator.next()?.get().devices.map(\.id) == [.coreDevice("phone")])
+        let failure = InventoryStreamFailure.disconnected("record unavailable")
+        phone.readFailure = failure
         phone.events.yield(())
-        #expect(await iterator.next()?.issues.map(\.source) == [.coreDevice])
+        let update = try #require(await iterator.next())
+        #expect(throws: failure) { try update.get() }
         await observation.stop()
         #expect(source.finished && phone.finished)
     }

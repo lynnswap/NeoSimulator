@@ -22,14 +22,23 @@ package enum CoreDeviceInventory {
         func resolve(_ name: String) async throws -> NativeSwiftType {
             try await runtime.resolve(.swift(.type(name)))
         }
+        func resolveIfPresent(_ name: String) async throws -> NativeSwiftType? {
+            do { return try await resolve(name) }
+            catch ABIResolutionError.declarationNotFound { return nil }
+        }
 
         let remote = try await resolve("CoreDevice.RemoteDevice")
         let info = try await resolve("CoreDeviceProtocols.DeviceInfo")
         let capability = try await resolve("CoreDevice.Capability")
         let reality = try await resolve("CoreDevice.DeviceReality")
-        let fidelity = try await resolve("CoreDeviceUtilities.DeviceFidelity")
+        let fidelity = try await resolveIfPresent("CoreDeviceUtilities.DeviceFidelity")
         let cpu = try await resolve("CoreDevice.CPUType")
-        let platform = try await resolve("CoreDeviceUtilities.OSPlatform")
+        let (platform, platformProperty, platformValue) = if let platform = try await resolveIfPresent("CoreDeviceUtilities.OSPlatform") {
+            (platform, "osPlatform", "rawValue")
+        } else {
+            // The older devicectl formats DevicePlatform using jsonValue.
+            (try await resolve("CoreDeviceProtocols.DevicePlatform"), "platform", "jsonValue")
+        }
         let versions = try await resolve("CoreDevice.OSBuildVersions")
         let build = try await resolve("CoreDevice.BuildUpdate")
         let version = try await resolve("CoreDevice.VersionNumber")
@@ -41,14 +50,17 @@ package enum CoreDeviceInventory {
         let boot = try await resolve("CoreDeviceProtocols.BootState")
         let preparedness = try await resolve("CoreDevice.DevicePreparedness")
         let visibility = try await resolve("CoreDevice.DeviceVisibilityClass")
-        let descriptorOfFidelity = try await runtime.resolve(.swift(.type("CoreDevice.DeviceInfoFieldDescriptor", genericArguments: [.type(fidelity)])))
+        let descriptorOfFidelity: NativeSwiftType? = if let fidelity {
+            try await runtime.resolve(.swift(.type("CoreDevice.DeviceInfoFieldDescriptor", genericArguments: [.type(fidelity)])))
+        } else { nil }
         let descriptorOfPreparedness = try await runtime.resolve(.swift(.type("CoreDevice.DeviceInfoFieldDescriptor", genericArguments: [.type(preparedness)])))
         let descriptorOfState = try await runtime.resolve(.swift(.type("CoreDevice.DeviceInfoFieldDescriptor", genericArguments: [.type(state)])))
         let descriptorOfPairing = try await runtime.resolve(.swift(.type("CoreDevice.DeviceInfoFieldDescriptor", genericArguments: [.type(pairing)])))
         // These value declarations use indirect storage at the framework boundary, including their getters' self.
-        let abis = try Dictionary(uniqueKeysWithValues: [info, capability, reality, fidelity, cpu, platform, versions,
+        let valueTypes = [info, capability, reality, cpu, platform, versions,
             build, version, extra, train, state, pairing, transport, boot, preparedness, visibility,
-            descriptorOfFidelity, descriptorOfPreparedness, descriptorOfState, descriptorOfPairing].map { ($0, try NativeType.opaque(named: $0.name)) })
+            descriptorOfPreparedness, descriptorOfState, descriptorOfPairing] + [fidelity, descriptorOfFidelity].compactMap { $0 }
+        let abis = try Dictionary(uniqueKeysWithValues: valueTypes.map { ($0, try NativeType.opaque(named: $0.name)) })
         func getter<T>(_ owner: NativeSwiftType, _ name: String, _ type: T.Type) async throws -> NativeSwiftMethod<() -> T> {
             try await owner.resolve(.swift(.getter(name, as: (() -> T).self,
                 valueABIs: abis, receiverABI: owner == remote ? nil : abis[owner])))
@@ -62,7 +74,14 @@ package enum CoreDeviceInventory {
             return (try unsafe field.unsafeInvoke(), subscriptGet)
         }
         // The convenience getters for state, pairing and preparedness supply defaults; inventory preserves absent fields.
-        let (fidelityField, fidelityValue) = try await field("fidelity", fidelity, descriptorOfFidelity)
+        let readFidelity: (@MainActor (NativeSwiftValue) throws -> String?)?
+        if let fidelity, let descriptorOfFidelity {
+            let (descriptor, value) = try await field("fidelity", fidelity, descriptorOfFidelity)
+            let raw = try await getter(fidelity, "rawValue", String.self)
+            readFidelity = { info in
+                try unsafe value.unsafeInvoke(on: info, descriptor).map { try unsafe raw.unsafeInvoke(on: $0) }
+            }
+        } else { readFidelity = nil }
         let (preparednessField, preparednessValue) = try await field("preparednessState", preparedness, descriptorOfPreparedness)
         let (stateField, stateValue) = try await field("state", state, descriptorOfState)
         let (pairingField, pairingValue) = try await field("pairingState", pairing, descriptorOfPairing)
@@ -77,7 +96,7 @@ package enum CoreDeviceInventory {
         let readCPU = try await getter(info, "cpuType", NativeSwiftValue?.self)
         let cpuType = try await getter(cpu, "type", Int32.self)
         let cpuSubtype = try await getter(cpu, "subType", Int32.self)
-        let readPlatform = try await getter(info, "osPlatform", NativeSwiftValue?.self)
+        let readPlatform = try await getter(info, platformProperty, NativeSwiftValue?.self)
         let readVersion = try await getter(info, "osVersionNumber", NativeSwiftValue?.self)
         let readBuilds = try await getter(info, "osBuildVersions", NativeSwiftValue?.self)
         let readBuildUpdate = try await getter(info, "osBuildUpdate", NativeSwiftValue?.self)
@@ -96,8 +115,7 @@ package enum CoreDeviceInventory {
         let readDate = try await getter(info, "lastConnectionDate", Date?.self)
         let readVisibility = try await getter(info, "visibilityClass", NativeSwiftValue.self)
         let realityRaw = try await getter(reality, "rawValue", String.self)
-        let fidelityRaw = try await getter(fidelity, "rawValue", String.self)
-        let platformRaw = try await getter(platform, "rawValue", String.self)
+        let platformText = try await getter(platform, platformValue, String.self)
         let trainRaw = try await getter(train, "rawValue", String.self)
         let stateRaw = try await getter(state, "rawValue", String.self)
         let pairingRaw = try await getter(pairing, "rawValue", String.self)
@@ -110,8 +128,7 @@ package enum CoreDeviceInventory {
             let reportedName = try unsafe readName.unsafeInvoke(on: info)
             let modelName = try unsafe model.unsafeInvoke(on: info)
             let modelIdentifier = try unsafe product.unsafeInvoke(on: info)
-            let rawFidelity = try unsafe fidelityValue.unsafeInvoke(on: info, fidelityField)
-                .map { try unsafe fidelityRaw.unsafeInvoke(on: $0) }
+            let rawFidelity = try readFidelity?(info)
                 ?? (try unsafe readReality.unsafeInvoke(on: info).map { try unsafe realityRaw.unsafeInvoke(on: $0) })
             let buildUpdate = try unsafe readBuildUpdate.unsafeInvoke(on: info).map { update in
                 let revision = try unsafe buildRevision.unsafeInvoke(on: update)
@@ -129,7 +146,7 @@ package enum CoreDeviceInventory {
                 cpuType: readCPU.unsafeInvoke(on: info).map {
                     .init(type: try unsafe cpuType.unsafeInvoke(on: $0), subtype: try unsafe cpuSubtype.unsafeInvoke(on: $0))
                 },
-                platform: readPlatform.unsafeInvoke(on: info).map { try unsafe platformRaw.unsafeInvoke(on: $0) },
+                platform: readPlatform.unsafeInvoke(on: info).map { try unsafe platformText.unsafeInvoke(on: $0) },
                 osVersion: readVersion.unsafeInvoke(on: info).map { try unsafe versionText.unsafeInvoke(on: $0) },
                 osBuild: readBuilds.unsafeInvoke(on: info).map { try unsafe buildName.unsafeInvoke(on: readBuild.unsafeInvoke(on: $0)) },
                 osBuildUpdate: buildUpdate,

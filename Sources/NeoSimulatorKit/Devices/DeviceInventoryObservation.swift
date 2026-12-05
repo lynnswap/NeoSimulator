@@ -49,9 +49,6 @@ package final class DeviceInventoryObservation {
                         guard let self, !self.stopping, !Task.isCancelled else { return }
                         await self.onChange?(snapshot)
                     })
-                } catch let failure as RecordReadFailure {
-                    guard let self, !self.stopping, !Task.isCancelled else { return }
-                    await self.onChange?(LiveDeviceInventory.failedCoreDeviceInventory(failure.error))
                 } catch {
                     guard let self, !self.stopping, !Task.isCancelled else { return }
                     if subscribed { self.onError?(error) }
@@ -76,16 +73,6 @@ package final class DeviceInventoryObservation {
         let generation: UUID
         let task: Task<Void, Never>
         var record: CoreDeviceDevice
-    }
-
-    private struct RecordReadFailure: Error {
-        let error: any Error
-    }
-
-    private static func read(_ member: CoreDeviceInventoryMember) throws -> CoreDeviceDevice {
-        do { return CoreDeviceDevice(try member.read()) }
-        catch is CancellationError { throw CancellationError() }
-        catch { throw RecordReadFailure(error: error) }
     }
 
     private static var ended: DeviceIOError {
@@ -117,7 +104,7 @@ package final class DeviceInventoryObservation {
                     for subscription in retired.values { await subscription.task.value }
                     for (identifier, member) in members where subscriptions[identifier] == nil {
                         try Task.checkCancellation()
-                        let record = try read(member)
+                        let record = CoreDeviceDevice(try member.read())
                         let generation = UUID()
                         let task = Task {
                             let failure: any Error
@@ -135,7 +122,7 @@ package final class DeviceInventoryObservation {
                     // A queued event can belong to a device instance that has already been replaced.
                     guard let subscription = subscriptions[identifier], subscription.generation == generation else { continue }
                     if let failure { throw failure }
-                    let record = try read(subscription.member)
+                    let record = CoreDeviceDevice(try subscription.member.read())
                     guard record != subscription.record else { continue }
                     subscriptions[identifier]?.record = record
                 }
