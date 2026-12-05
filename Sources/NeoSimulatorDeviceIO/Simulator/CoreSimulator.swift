@@ -40,6 +40,10 @@ package final class CoreSimulatorInterface: @unchecked Sendable {
     fileprivate let makeContext: NativeObjCMethod<AnyObject, String, Int>
     fileprivate let serviceConnection: NativeObjCMethod<AnyObject?>
     fileprivate let setConnectionEndHandler: NativeObjCMethod<Void, ConnectionEndHandler?>
+    fileprivate let profileMonitor: NativeObjCMethod<AnyObject?>
+    fileprivate let profileMonitorQueue: NativeObjCMethod<DispatchQueue>
+    fileprivate let parentMonitorSources: NativeObjCMethod<[DispatchSource]>
+    fileprivate let leafMonitorSources: NativeObjCMethod<[DispatchSource]>
     fileprivate let setServiceContext: NativeObjCMethod<Void, AnyObject?>
     fileprivate let devicePairsByUUID: NativeObjCMethod<NSDictionary>
     fileprivate let removeDevice: NativeObjCMethod<Void, AnyObject>
@@ -115,6 +119,15 @@ package final class CoreSimulatorInterface: @unchecked Sendable {
         setConnectionEndHandler = try await runtime.resolve(
             .objc(.method("setConnectionInvalidationHandler:", as: ((ConnectionEndHandler?) -> Void).self)),
             on: serviceClass)
+        profileMonitor = try await runtime.resolve(
+            .objc(.method("profileMonitor", as: (() -> AnyObject?).self)), on: serviceClass)
+        let monitor = try requireClass("SimProfilesPathMonitor")
+        profileMonitorQueue = try await runtime.resolve(
+            .objc(.method("monitorQueue", as: (() -> DispatchQueue).self)), on: monitor)
+        parentMonitorSources = try await runtime.resolve(
+            .objc(.method("parentMonitorSources", as: (() -> [DispatchSource]).self)), on: monitor)
+        leafMonitorSources = try await runtime.resolve(
+            .objc(.method("leafMonitorSources", as: (() -> [DispatchSource]).self)), on: monitor)
         setServiceContext = try await runtime.resolve(
             .objc(.method("setServiceContext:", as: ((AnyObject?) -> Void).self)), on: deviceSet)
         devicePairsByUUID = try await runtime.resolve(
@@ -1596,9 +1609,9 @@ private func allocate(_ type: AnyClass) -> AnyObject? {
 
 /// Owns a device's private CoreSimulator context and set on its channel worker.
 ///
-/// Native retain cycles require cancelling the connection and clearing the set's context,
-/// devices, and pairs. Release waits for the connection-end notification and all device
-/// holders; earlier release can leak the context or leave SimulatorKit without a set.
+/// Release waits for device holders and requests before cancelling the XPC connection and the profile
+/// monitor's directory sources and clearing the set's context, devices, and pairs. SimulatorKit needs
+/// the set for as long as it holds the device.
 /// Cancellation returns held lookups, but bridge calls occupy the bridge worker until they return.
 private final class NativeDeviceClient: @unchecked Sendable {
     struct OpenedDevice: @unchecked Sendable {
@@ -1653,14 +1666,14 @@ private final class NativeDeviceClient: @unchecked Sendable {
             throw DeviceIOError.unavailable("simulator-runtime", "Could not allocate the device's connection to CoreSimulator.")
         }
         let context = try unsafe interface.makeContext.unsafeInvoke(on: allocated, address.developerDirectory, 0)
-        let endpoint = try unsafe interface.serviceConnection.unsafeInvoke(on: context) as? xpc_connection_t
-        guard let endpoint else { throw DeviceIOError.unavailable("simulator-runtime", "CoreSimulator gave the device no connection.") }
-        connection.withLock { $0 = Connection(object: endpoint) }
-        // It goes on before anything can end the connection, since one set on a dead context leaves that context allocated.
-        let ended = ObjectIdentifier(endpoint)
-        let handler: CoreSimulatorInterface.ConnectionEndHandler = { [weak self] _ in self?.connectionEnded(ended) }
         var set: AnyObject?
         do {
+            guard let endpoint = try unsafe interface.serviceConnection.unsafeInvoke(on: context) as? xpc_connection_t else {
+                throw DeviceIOError.unavailable("simulator-runtime", "CoreSimulator gave the device no connection.")
+            }
+            connection.withLock { $0 = Connection(object: endpoint) }
+            let ended = ObjectIdentifier(endpoint)
+            let handler: CoreSimulatorInterface.ConnectionEndHandler = { [weak self] _ in self?.connectionEnded(ended) }
             try unsafe interface.setConnectionEndHandler.unsafeInvoke(on: context, handler)
             let object: AnyObject
             if let path = address.path {
@@ -1673,13 +1686,13 @@ private final class NativeDeviceClient: @unchecked Sendable {
             let toolPath = address.path == nil ? nil : try unsafe interface.setPath.unsafeInvoke(on: object) ?? address.path
             guard let device = try unsafe interface.devicesByUDID.unsafeInvoke(on: object)[uuid],
                   let read = try read(device as AnyObject, context: context, toolPath: toolPath) else {
-                discard(context, set: object)
+                close(context, set: object)
                 return nil
             }
             opened = (context, object, device as AnyObject, toolPath)
             return read
         } catch {
-            discard(context, set: set)
+            close(context, set: set)
             throw error
         }
     }
@@ -1703,8 +1716,7 @@ private final class NativeDeviceClient: @unchecked Sendable {
             channel.cleanUp("release the device's connection to CoreSimulator") { [self] in
                 guard let opened else { return }
                 self.opened = nil
-                connection.withLock { $0.object = nil }
-                letGo(of: opened.set)
+                close(opened.context, set: opened.set)
             }
         }
     }
@@ -1739,8 +1751,8 @@ private final class NativeDeviceClient: @unchecked Sendable {
         if let deviceWasDeleted { onEnd(self, deviceWasDeleted) }
     }
 
-    /// Ends what an opening that failed had, which nobody is waiting to hear about. Without the handler its end cannot race this.
-    private func discard(_ context: AnyObject, set: AnyObject?) {
+    /// Retires a private context on its worker. Drop the callback before cancelling because the client is already retiring.
+    private func close(_ context: AnyObject, set: AnyObject?) {
         let endpoint = connection.withLock { connection in
             defer { connection = Connection() }
             return connection.object
@@ -1748,10 +1760,24 @@ private final class NativeDeviceClient: @unchecked Sendable {
         do { try unsafe interface.setConnectionEndHandler.unsafeInvoke(on: context, nil) }
         catch { hostLog("Could not clear a device connection's handler: \(error.localizedDescription)") }
         if let endpoint { xpc_connection_cancel(endpoint) }
+        do { try cancelProfileMonitoring(in: context) }
+        catch { hostLog("Could not cancel a device's profile monitoring: \(error.localizedDescription)") }
         if let set { letGo(of: set) }
     }
 
-    /// Empties this client's own set, whose connection has ended. Removing only changes its maps and tells its handlers:
+    /// The sources retain their monitor after the context goes away. Their cancellation handlers close the directory
+    /// descriptors and remove the sources on the monitor's queue.
+    private func cancelProfileMonitoring(in context: AnyObject) throws {
+        guard let monitor = try unsafe interface.profileMonitor.unsafeInvoke(on: context) else { return }
+        let queue = try unsafe interface.profileMonitorQueue.unsafeInvoke(on: monitor)
+        try queue.sync {
+            let parents = try unsafe interface.parentMonitorSources.unsafeInvoke(on: monitor)
+            let leaves = try unsafe interface.leafMonitorSources.unsafeInvoke(on: monitor)
+            for source in parents + leaves { source.cancel() }
+        }
+    }
+
+    /// Empties this client's own set after cancelling its connection. Removing only changes its maps and tells its handlers:
     /// CoreSimulatorService hears nothing of it, and neither does any other context's set.
     private func letGo(of set: AnyObject) {
         do {

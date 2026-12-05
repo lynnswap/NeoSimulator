@@ -242,6 +242,27 @@ extension SimulatorHostTests {
         await #expect(throws: CancellationError.self) { try await cancelled.value }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func releasingTheLastDeviceLeaseReleasesItsContextAndProfileMonitor() async throws {
+        let runtime = try await makeRuntime()
+        // Use a separate client cache from the host tests that open persistent clients in the default set.
+        let path = try await runtime.io.openDeviceSet().resolvedPath()
+        let set = runtime.io.openDeviceSet(at: path)
+        guard let listed = try await set.refresh().first else { return }
+
+        var lease = try await set.leaseClient(withIdentifier: listed.identifier)
+        weak var context: NSObject?
+        weak var monitor: NSObject?
+        try autoreleasepool {
+            let native = try #require(lease?.device.serviceContext as? NSObject)
+            context = native
+            monitor = try #require(native.value(forKey: "profileMonitor") as? NSObject)
+        }
+
+        lease = nil
+        try await wait(timeout: .seconds(5)) { context == nil && monitor == nil }
+    }
+
     /// Only reads the guest. Each client here has its own context, and the only connection this cancels is its own.
     @Test(.timeLimit(.minutes(1)))
     func aDeviceClientIsSharedUntilItsOwnConnectionEnds() async throws {
