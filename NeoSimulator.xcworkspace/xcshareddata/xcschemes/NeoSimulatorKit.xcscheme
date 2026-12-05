@@ -26,7 +26,7 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
+      shouldUseLaunchSchemeArgsEnv = "NO"
       shouldAutocreateTestPlan = "YES">
       <Testables>
          <TestableReference skipped = "NO" parallelizable = "NO">
@@ -50,6 +50,17 @@
             </BuildableReference>
          </TestableReference>
       </Testables>
+      <!-- Window ordering animations can leave AppKit workers blocked when no display can drive them. -->
+      <CommandLineArguments>
+         <CommandLineArgument
+            argument = "-NSAutomaticWindowAnimationsEnabled"
+            isEnabled = "YES">
+         </CommandLineArgument>
+         <CommandLineArgument
+            argument = "NO"
+            isEnabled = "YES">
+         </CommandLineArgument>
+      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
