@@ -26,7 +26,9 @@ import IOSurface
 struct ServiceChangeSource: DeviceStateSource {
     let device: InventoryDevice
     let backend: SimulatorBackgroundServiceBackend
-    func inventory() -> DeviceInventorySnapshot { DeviceInventorySnapshot(devices: [device], issues: []) }
+    func inventory(_ source: DeviceInventorySource) -> DeviceInventorySnapshot {
+        DeviceInventorySnapshot(devices: [device].filter(source.includes), issues: [])
+    }
     func readSettings(_ groups: Set<DeviceSettingsGroup>, of device: InventoryDevice,
                       publish: @escaping @concurrent @Sendable (DeviceSettingsGroupRead) async -> Void) async {}
     func write(_ change: DeviceSettingChange, to device: InventoryDevice) async throws {}
@@ -68,7 +70,7 @@ actor ManagerModelSource: SimulatorManagerSource {
     nonisolated var cancelledOpenIDs: Set<DeviceInventoryID> { cancelledOpens.withLock { $0 } }
     enum Event: Equatable, Sendable {
         case cancelledServiceRead(DeviceInventoryID), deviceHub, read(DeviceInventoryID), write(DeviceInventoryID),
-            open(DeviceInventoryID), close(DeviceInventoryID), inspect(DeviceInventoryID), inventory, synchronize, quit,
+            open(DeviceInventoryID), close(DeviceInventoryID), inspect(DeviceInventoryID), inventory, coreDeviceInventory, synchronize, quit,
             manage(DeviceManagementAction, [DeviceInventoryID]), readServices(DeviceInventoryID), changeServices(
                 DeviceInventoryID)
     }
@@ -87,8 +89,9 @@ actor ManagerModelSource: SimulatorManagerSource {
     private var holdsInspectorReads = false
     private var inspectorReads: [(device: DeviceInventoryID, finished: CheckedContinuation<CommandOutput, any Error>)] = []
     private(set) var inspectorCommands: [DeviceInspectorCommand] = []
-    private var holdsInventoryReads = false
+    private var heldInventorySource: DeviceInventorySource?
     private var inventoryRead: CheckedContinuation<Void, Never>?
+    private var coreDeviceInventoryError: (any Error)?
     private var holdsManagement = false
     private var failsClose = false
     private var immediateRead: SimulatorDeviceSettings?
@@ -145,27 +148,33 @@ actor ManagerModelSource: SimulatorManagerSource {
     }
     func setDevices(_ devices: [InventoryDevice]) { self.devices = devices }
     private nonisolated let reads = CommandReads()
-    private var heldRead: SystemCommand?
+    private var heldRead: (command: SystemCommand, inventorySource: DeviceInventorySource)?
     nonisolated func stopReads() { reads.stop() }
     nonisolated func resumeReads() { reads.resume() }
     /// Inventory and management catalog reads wait for this command, through the production read boundary.
-    func holdReads(in command: SystemCommand?) { heldRead = command }
-    private func readThroughHeldCommand() async throws {
-        if let heldRead { _ = try await reads.run(heldRead) }
+    func holdReads(in command: SystemCommand?, inventorySource: DeviceInventorySource = .simulators) {
+        heldRead = command.map { ($0, inventorySource) }
     }
-    func inventory() async throws -> DeviceInventorySnapshot {
-        try await readThroughHeldCommand()
-        if holdsInventoryReads {
+    private func readThroughHeldCommand() async throws {
+        if let heldRead { _ = try await reads.run(heldRead.command) }
+    }
+    func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot {
+        if source == heldRead?.inventorySource { try await readThroughHeldCommand() }
+        if source == heldInventorySource {
             await withCheckedContinuation { waiting in
                 inventoryRead = waiting
-                continuation.yield(.inventory)
+                continuation.yield(source == .simulators ? .inventory : .coreDeviceInventory)
             }
         }
-        return DeviceInventorySnapshot(devices: devices, issues: [])
+        if source == .coreDevice, let coreDeviceInventoryError {
+            return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: coreDeviceInventoryError)])
+        }
+        return DeviceInventorySnapshot(devices: devices.filter(source.includes), issues: [])
     }
-    func holdInventoryReads() { holdsInventoryReads = true }
-    func completeInventoryRead() {
-        holdsInventoryReads = false
+    func holdInventoryReads(_ source: DeviceInventorySource = .simulators) { heldInventorySource = source }
+    func completeInventoryRead(coreDeviceError: (any Error)? = nil) {
+        heldInventorySource = nil
+        coreDeviceInventoryError = coreDeviceError
         inventoryRead?.resume()
         inventoryRead = nil
     }

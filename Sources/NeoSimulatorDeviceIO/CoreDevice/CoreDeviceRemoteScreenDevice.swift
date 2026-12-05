@@ -51,16 +51,40 @@ package enum CoreDeviceRuntime {
         try await managerInitialization.value(limit: DeviceOperationLimit.coreDeviceInitialization)
     }
 
-    /// One initialization, whose delay is reported until it actually finishes.
+    /// Shares pending initialization and retains its success across callers.
     package static func makeInitialization(
         waitUntilDelayed: @escaping @MainActor () async throws -> Void = {
             try await Task.sleep(for: DeviceOperationLimit.coreDeviceInitialization)
         },
         _ initialize: @escaping @MainActor () async throws -> Void
-    ) -> SharedTask<Void> {
-        SharedTask("finish CoreDevice's initialization") {
+    ) -> Initialization {
+        Initialization {
             try await reportInitializationDelay(during: initialize, waitUntilDelayed: waitUntilDelayed,
                                                 onChange: { onInitializationDelayChanged?($0) })
+        }
+    }
+
+    @MainActor
+    package final class Initialization {
+        private let initialize: @MainActor () async throws -> Void
+        private var attempt: SharedTask<Void>?
+
+        fileprivate init(_ initialize: @escaping @MainActor () async throws -> Void) {
+            self.initialize = initialize
+        }
+
+        package func value(limit: Duration? = nil) async throws {
+            try Task.checkCancellation()
+            if let attempt { return try await attempt.value(limit: limit) }
+            let attempt = SharedTask("finish CoreDevice's initialization") { [weak self, initialize] in
+                do { try await initialize() }
+                catch {
+                    self?.attempt = nil
+                    throw error
+                }
+            }
+            self.attempt = attempt
+            try await attempt.value(limit: limit)
         }
     }
 

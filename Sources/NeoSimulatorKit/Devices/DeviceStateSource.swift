@@ -5,7 +5,7 @@ import NeoSimulatorDeviceIO
 /// Provides a registry's device state, reading inventory, settings, and services independently.
 package protocol DeviceStateSource: Sendable {
     /// Only cancellation throws: a stopped read observed nothing to publish.
-    func inventory() async throws -> DeviceInventorySnapshot
+    func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot
     /// Publishes each group as it finishes and returns when all have, or when cancelled.
     func readSettings(_ groups: Set<DeviceSettingsGroup>, of device: InventoryDevice,
                       publish: @escaping @Sendable (DeviceSettingsGroupRead) async -> Void) async
@@ -28,22 +28,21 @@ package protocol DeviceStateSource: Sendable {
 /// Reads and changes real devices through CoreSimulator, CoreDevice, and their command-line tools.
 package struct LiveDeviceStateSource: DeviceStateSource {
     private let reads: CommandReads
-    private let readInventory: @Sendable () async throws -> DeviceInventorySnapshot
     private let xcodeURL: @Sendable (InventoryDevice) async throws -> URL?
 
-    /// `readInventory` and `xcodeURL` default to discovery of what is installed; a host that knows more can overlay them.
+    /// `xcodeURL` defaults to discovery of what is installed; a host that knows more can overlay it.
     package init(reads: CommandReads = CommandReads(),
-                 readInventory: (@Sendable () async throws -> DeviceInventorySnapshot)? = nil,
                  xcodeURL: (@Sendable (InventoryDevice) async throws -> URL?)? = nil) {
         self.reads = reads
-        self.readInventory = readInventory ?? { try await LiveDeviceInventory.read(using: reads) }
         self.xcodeURL = xcodeURL ?? { device in
             guard case .simulator(let simulator) = device else { return nil }
             return try await LiveDeviceInventory.xcodeURL(for: simulator, preferring: simulator.ownerXcodeURL ?? simulator.catalogXcodeURL, using: reads)
         }
     }
 
-    package func inventory() async throws -> DeviceInventorySnapshot { try await readInventory() }
+    package func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot {
+        try await LiveDeviceInventory.read(source, using: reads)
+    }
     package nonisolated func stopReads() { reads.stop() }
     package nonisolated func resumeReads() { reads.resume() }
 

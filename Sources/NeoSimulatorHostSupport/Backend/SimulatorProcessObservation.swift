@@ -7,6 +7,7 @@ import NeoSimulatorKit
 @MainActor
 package final class SimulatorProcessObservation {
     package var onChange: (() -> Void)?
+    package var onDeviceSetChange: (() -> Void)?
     package var onReady: (() -> Void)?
     package var onError: ((any Error) -> Void)?
 
@@ -225,13 +226,13 @@ package final class SimulatorProcessObservation {
                         self.watchedTestingPath = nil
                     }
                     let set = try await SimulatorDeviceSet.load(xcodeURL: xcode, path: path)
-                    let token = try await set.observe { [weak self] in self?.refresh() }
+                    let token = try await set.observe { [weak self] in self?.deviceSetChanged() }
                     guard self.active, self.generation == generation, !Task.isCancelled else {
                         _ = set.stopObserving(token)
                         return
                     }
                     self.deviceObservations[path ?? ""] = (set, token)
-                    self.refresh()
+                    self.deviceSetChanged()
                 }
                 self.deviceObservationFailed = false
                 self.refresh()
@@ -242,6 +243,12 @@ package final class SimulatorProcessObservation {
                 }
             }
         }
+    }
+
+    private func deviceSetChanged() {
+        guard active else { return }
+        onDeviceSetChange?()
+        refresh()
     }
 
     private func retryAfterFailure(_ error: any Error) {

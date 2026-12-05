@@ -203,13 +203,12 @@ package final class SimulatorManagerModel {
     private var observationIssue: String?
     private var activeStateIssue: String?
     private var processObservationIssue: String?
-    private var inventoryIssues: [DeviceInventoryIssue] = []
-    package var isRemoteInventoryComplete: Bool { !inventoryIssues.contains { $0.source == .coreDevice } }
+    package var isRemoteInventoryComplete: Bool { registry.inventoryIssues.allSatisfy { $0.source != .coreDevice } }
     @ObservationIgnored private var synchronizing = false
     @ObservationIgnored private var synchronizationRequested = false
     @ObservationIgnored private var connectionRetry: Task<Void, Never>?
     @ObservationIgnored private var connectionRetryDelay: Duration = .seconds(1)
-    @ObservationIgnored private var inventoryRefreshRequested = false
+    @ObservationIgnored private var pendingInventorySources: Set<DeviceInventorySource> = []
     @ObservationIgnored private var stopping = false
     @ObservationIgnored private var pendingDeviceHubExits: Set<URL> = []
     /// The wait for accepted work that the first step of a quit starts and later steps join, until the quit is cancelled.
@@ -328,6 +327,7 @@ package final class SimulatorManagerModel {
     }
 
     package func start() {
+        Task { await refreshRemoteInventory() }
         perform("Loading devices…") {
             do {
                 try await self.requestHostPreferenceAccess?()
@@ -562,14 +562,14 @@ package final class SimulatorManagerModel {
         guard !stopping else { throw CancellationError() }
         let identifier = try await controller.createSimulator(named: name, deviceType: deviceType, runtime: runtime,
                                                                context: context)
-        await refresh()
+        await refreshSimulators()
         return identifier
     }
 
     package func pairSimulators(watch: String, phone: String, context: SimulatorCreationContext) async throws {
         guard !stopping else { throw CancellationError() }
         try await controller.pairSimulators(watch: watch, phone: phone, context: context)
-        await refresh()
+        await refreshSimulators()
     }
 
     /// Opens the device's screen, or stops opening it.
@@ -622,7 +622,7 @@ package final class SimulatorManagerModel {
                 self.applyPendingServiceProfiles()
             }
             do { try await operation() } catch is CancellationError {} catch { self.onError?(error) }
-            if !self.stopping { await self.refreshCatalog() }
+            await self.refreshRemoteInventory()
         }
         managementRequests[request]?.task = task
     }
@@ -705,7 +705,12 @@ package final class SimulatorManagerModel {
                 var presentationError: (any Error)?
                 do { try await self.afterManagingSimulators?(action, targets) }
                 catch { presentationError = error }
-                if !self.stopping { await self.refreshCatalog() }
+                if !self.stopping {
+                    async let remote: Void = targets.contains(where: DeviceInventorySource.coreDevice.includes)
+                        ? self.refreshRemoteInventory() : ()
+                    if targets.contains(where: DeviceInventorySource.simulators.includes) { await self.refreshCatalog() }
+                    await remote
+                }
                 let failed = report.results.contains { $0.error != nil }
                 if failed || presentationError != nil {
                     self.onError?(DeviceManagementFailure(devices: targets, report: report, presentationError: presentationError))
@@ -742,7 +747,10 @@ package final class SimulatorManagerModel {
                     if self.stopping { throw QuitOutcome.notRun("The change to \(device.name)") }
                 }, perform: operation)
             } catch { self.onError?(InspectorOperationFailure(deviceName: device.name, error: error)) }
-            if !self.stopping { await self.refreshCatalog() }
+            if !self.stopping {
+                if DeviceInventorySource.simulators.includes(device.inventory) { await self.refreshCatalog() }
+                else { await self.refreshRemoteInventory() }
+            }
         }
         managementRequests[request]?.task = task
 
@@ -772,8 +780,19 @@ package final class SimulatorManagerModel {
 
     package func refresh() async {
         guard !stopping else { return }
+        if isBusy {
+            pendingInventorySources = [.simulators, .coreDevice]
+            return
+        }
+        async let remote: Void = refreshRemoteInventory()
+        await refreshSimulators()
+        await remote
+    }
+
+    private func refreshSimulators() async {
+        guard !stopping else { return }
         if isBusy || isRefreshingInventory {
-            inventoryRefreshRequested = true
+            pendingInventorySources.insert(.simulators)
             return
         }
         await refreshCatalog()
@@ -781,7 +800,7 @@ package final class SimulatorManagerModel {
 
     package func retryInventory() async {
         guard !stopping else { return }
-        if observationIssue != nil || activeStateIssue != nil || processObservationIssue != nil {
+        if !isRemoteInventoryComplete || observationIssue != nil || activeStateIssue != nil || processObservationIssue != nil {
             async let recovery: Void? = retryDeviceObservation?()
             await refresh()
             _ = await recovery
@@ -812,12 +831,13 @@ package final class SimulatorManagerModel {
             else { refreshWaiters.removeFirst().resume() }
         }
         repeat {
-            inventoryRefreshRequested = false
+            pendingInventorySources.remove(.simulators)
+            refreshPendingRemoteInventory()
             refreshHostStatus()
-            do { try await registry.refresh() }
+            do { try await registry.refresh(.simulators) }
             catch {
                 // What is published stays until a read completes, which a cancelled quit starts again.
-                inventoryRefreshRequested = true
+                pendingInventorySources.insert(.simulators)
                 return
             }
             bootTracker.observe(inventory)
@@ -825,9 +845,22 @@ package final class SimulatorManagerModel {
                 registry.device(for: $0.key)?.canInspectBackgroundServices == true
             }
             reconcileDevicePostures()
-            inventoryIssues = registry.inventoryIssues
             updateInventoryIssue()
-        } while inventoryRefreshRequested && !stopping
+        } while !pendingInventorySources.isEmpty && !stopping
+    }
+
+    private func refreshPendingRemoteInventory() {
+        guard !stopping, pendingInventorySources.remove(.coreDevice) != nil else { return }
+        Task.immediate { await refreshRemoteInventory() }
+    }
+
+    package func refreshRemoteInventory() async {
+        guard !stopping else { return }
+        do { try await registry.refresh(.coreDevice) }
+        catch { return }
+        guard !stopping else { return }
+        reconcileDevicePostures()
+        updateInventoryIssue()
     }
 
     private func refreshHostStatus() {
@@ -849,22 +882,17 @@ package final class SimulatorManagerModel {
     }
 
     private func updateInventoryIssue() {
+        let inventoryIssues = registry.inventoryIssues
         if inventoryIssues.isEmpty, statusIssue == nil, observationIssue == nil, activeStateIssue == nil,
             processObservationIssue == nil
         {
             backgroundIssue = nil
         }
         else {
-            let observations = [observationIssue, processObservationIssue].compactMap { $0 }
+            let observations = [isRemoteInventoryComplete ? observationIssue : nil, processObservationIssue].compactMap { $0 }
             reportBackgroundError(InventoryReadError(issues: inventoryIssues, statusError: statusIssue,
                 observationIssue: observations.isEmpty ? nil : observations.joined(separator: "\n"), activeStateIssue: activeStateIssue))
         }
-    }
-
-    package func inventoryDidChange() async {
-        guard !stopping else { return }
-        inventoryRefreshRequested = true
-        await refresh()
     }
 
     package func inventoryObservationRecovered() {
@@ -876,7 +904,7 @@ package final class SimulatorManagerModel {
     package func inventoryObservationFailed(_ error: any Error) {
         guard !stopping else { return }
         NSLog("NeoSimulator automatic device updates: %@", String(describing: error))
-        observationIssue = "Live device updates are unavailable. The list will update when you return to NeoSimulator."
+        observationIssue = "Live updates are unavailable for physical devices and virtual machines."
         updateInventoryIssue()
 
     }
@@ -923,13 +951,13 @@ package final class SimulatorManagerModel {
         repeat {
             synchronizationRequested = false
             do {
-                if try await controller.synchronizeXcodeConnections() { await refresh() }
+                if try await controller.synchronizeXcodeConnections() { await refreshSimulators() }
                 connectionRetryDelay = .seconds(1)
                 connectionRetry?.cancel()
                 connectionRetry = nil
             } catch is CancellationError {
             } catch {
-                await refresh()
+                await refreshSimulators()
                 reportBackgroundError(error)
                 retryConnectionSynchronization(after: error)
             }
@@ -955,9 +983,8 @@ package final class SimulatorManagerModel {
         Task { await self.synchronizeConnections() }
     }
 
-    package func rendererDevicesDidChange() async {
-        guard !stopping else { return }
-        await refresh()
+    package func simulatorInventoryDidChange() async {
+        await refreshSimulators()
     }
 
     package func setLocation(latitude: Double, longitude: Double, for identifier: DeviceInventoryID) {
@@ -1124,6 +1151,8 @@ package final class SimulatorManagerModel {
         cancelPendingOpens()
         registry.stopReading()
         // Accepted changes finish below, but no child that only reads state can hold them or this wait.
+        // Remember the inventory read before its cancellation can race with resuming the session.
+        if registry.isReadingInventory(.coreDevice) { pendingInventorySources.insert(.coreDevice) }
         controller.stopReads()
         defer { controller.resumeReads() }
         statusRefreshTask?.cancel()
@@ -1225,7 +1254,8 @@ package final class SimulatorManagerModel {
         registry.resumeReading()
         applyPendingServiceProfiles()
         resumeConnectionSynchronization()
-        if inventoryRefreshRequested { Task { await refresh() } }
+        refreshPendingRemoteInventory()
+        if !pendingInventorySources.isEmpty { Task { await refreshSimulators() } }
     }
 
     private func reportBackgroundError(_ error: any Error) {
@@ -1314,7 +1344,7 @@ package final class SimulatorManagerModel {
         // Presentation and owned cleanup have finished, so the refresh below is not part of the cancellable open.
         activeDeviceOperations[device]?.task = nil
         if opens { openingDeviceIDs.remove(device) }
-        if !stopping, refreshesCatalog || inventoryRefreshRequested { await refreshCatalog() }
+        if !stopping, refreshesCatalog || !pendingInventorySources.isEmpty { await refreshCatalog() }
         // A quit throws an opening's failure from its task.
         if let failure, !opens || !stopping { onError?(failure) }
     }
@@ -1434,11 +1464,12 @@ private struct InventoryReadError: LocalizedError {
 
     package var errorDescription: String? {
         let messages = issues.map { issue in
-            let source: String = switch issue.source {
-            case .coreDevice: "Devices"
-            case .rendererOwnership: "Open Screens"
-            case .simulatorBootDates(let xcode, _): "\(xcode.deletingPathExtension().lastPathComponent) boot times"
-            case .simulators(let xcode, _): xcode?.deletingPathExtension().lastPathComponent ?? "Simulators"
+            let source: String
+            switch issue.source {
+            case .coreDevice: return "Physical devices and virtual machines could not be read."
+            case .rendererOwnership: source = "Open Screens"
+            case .simulatorBootDates(let xcode, _): source = "\(xcode.deletingPathExtension().lastPathComponent) boot times"
+            case .simulators(let xcode, _): source = xcode?.deletingPathExtension().lastPathComponent ?? "Simulators"
             }
             return "\(source): \(issue.error.localizedDescription)"
         }

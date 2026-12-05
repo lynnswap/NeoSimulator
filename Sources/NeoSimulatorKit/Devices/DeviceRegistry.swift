@@ -27,9 +27,9 @@ public final class DeviceRegistry {
     }
     @ObservationIgnored private var models: [DeviceInventoryID: DeviceModel] = [:]
     @ObservationIgnored private var readsStopped = false
-    @ObservationIgnored private var runningRead: Task<Void, any Error>?
-    @ObservationIgnored private var queuedRead: Task<Void, any Error>?
-    /// The devices that a screen connected to after the running inventory read began.
+    @ObservationIgnored private var reads: [DeviceInventorySource: (running: Task<Void, any Error>, queued: Task<Void, any Error>?)] = [:]
+    @ObservationIgnored private var simulatorMetadata: [String: CoreDeviceDevice]?
+    /// The devices that a screen connected to after the running simulator read began.
     @ObservationIgnored private var connectedDuringRead: Set<DeviceInventoryID> = []
 
     /// Reads real devices through CoreSimulator, CoreDevice, and their command-line tools. Nothing is read until ``refresh()``.
@@ -51,28 +51,52 @@ public final class DeviceRegistry {
     ///
     /// - Throws: `CancellationError` if the caller is cancelled.
     public func refresh() async throws {
-        let task = queuedRead ?? beginInventoryRead()
+        async let coreDevices: Void = refresh(.coreDevice)
+        try await refresh(.simulators)
+        try await coreDevices
+    }
+
+    package func refresh(_ kind: DeviceInventorySource) async throws {
+        let task = reads[kind]?.queued ?? beginInventoryRead(kind)
         try await task.value
         try Task.checkCancellation()
     }
 
-    private func beginInventoryRead() -> Task<Void, any Error> {
-        let previous = runningRead
+    package func isReadingInventory(_ source: DeviceInventorySource) -> Bool { reads[source] != nil }
+
+    private func beginInventoryRead(_ kind: DeviceInventorySource) -> Task<Void, any Error> {
+        let previous = reads[kind]?.running
         let task = Task { [weak self, source] in
             _ = await previous?.result
-            defer { self?.inventoryReadEnded() }
-            self?.connectedDuringRead = []
-            let snapshot = try await source.inventory()
+            defer { self?.inventoryReadEnded(kind) }
+            if kind == .simulators { self?.connectedDuringRead = [] }
+            let snapshot = try await source.inventory(kind)
             try Task.checkCancellation()
-            self?.apply(snapshot)
+            self?.apply(snapshot, from: kind)
         }
-        if previous == nil { runningRead = task } else { queuedRead = task }
+        if let previous { reads[kind] = (previous, task) }
+        else { reads[kind] = (task, nil) }
         return task
     }
 
-    private func inventoryReadEnded() {
-        runningRead = queuedRead
-        queuedRead = nil
+    private func inventoryReadEnded(_ kind: DeviceInventorySource) {
+        reads[kind] = reads[kind]?.queued.map { ($0, nil) }
+    }
+
+    private func apply(_ snapshot: DeviceInventorySnapshot, from kind: DeviceInventorySource) {
+        // Preserve the other source's current models, including changes from connected screens.
+        let unchanged = devices.filter { !kind.includes($0.inventory) }
+        let other = DeviceInventorySnapshot(devices: unchanged.map(\.inventory),
+            issues: inventoryIssues.filter { !kind.includes($0) },
+            sources: Dictionary(uniqueKeysWithValues: unchanged.map { ($0.id, $0.sources) }),
+            simulatorMetadata: simulatorMetadata)
+        switch kind {
+        case .simulators:
+            apply(snapshot.addingCoreDevices(other))
+        case .coreDevice:
+            if let metadata = snapshot.simulatorMetadata { simulatorMetadata = metadata }
+            apply(other.addingCoreDevices(snapshot))
+        }
     }
 
     /// Marks every device's state out of date. Only what something holds through ``DeviceModel/keepCurrent(_:)`` reads now.
@@ -118,16 +142,14 @@ public final class DeviceRegistry {
                                               keepingState: Bool) -> InventoryDevice {
         guard case .simulator(let new) = device, case .simulator(let old)? = previous else { return device }
         var owner = new.ownerXcodeURL
-        var capabilities: Set<String>?
-        var coreDevice: CoreDeviceDevice?
+        var coreDevice = new.coreDevice
         if !snapshot.didRead(.rendererOwnership) { owner = old.ownerXcodeURL }
         if !snapshot.didRead(.coreDevice), new.coreDevice == nil, let record = old.coreDevice {
-            capabilities = old.capabilities
             coreDevice = record
         }
-        return .simulator(new.inventoryCopy(ownerXcodeURL: owner, capabilities: capabilities, coreDevice: coreDevice,
-                                            state: keepingState ? old.state : nil,
-                                            lastBootDate: keepingState ? old.lastBootDate : new.lastBootDate ?? old.lastBootDate))
+        return .simulator(new.inventoryCopy(ownerXcodeURL: owner, state: keepingState ? old.state : nil,
+                                            lastBootDate: keepingState ? old.lastBootDate : new.lastBootDate ?? old.lastBootDate)
+            .withCoreDevice(coreDevice))
     }
 
     private func makeModel(_ device: InventoryDevice, channel: SimulatorDeviceChannel? = nil) -> DeviceModel {
@@ -147,7 +169,7 @@ public final class DeviceRegistry {
         let model = models[id] ?? makeModel(.simulator(SimulatorHostDevice(presenting: device, ownerXcodeURL: ownerXcodeURL)), channel: channel)
         model.follow(channel)
         model.observeConnection(to: device, lastBootDate: lastBootDate)
-        if runningRead != nil { connectedDuringRead.insert(id) }
+        if reads[.simulators] != nil { connectedDuringRead.insert(id) }
         return model
     }
 

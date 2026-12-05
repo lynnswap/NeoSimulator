@@ -15,11 +15,7 @@ package final class DeviceInventoryObservation {
     private var stopTask: Task<Void, Never>?
     private var stopping = false
 
-    package convenience init() throws {
-        self.init(source: CoreDeviceInventoryChangeSource())
-    }
-
-    package init(source: any DeviceInventoryChangeSource) { self.source = source }
+    package init(source: any DeviceInventoryChangeSource = CoreDeviceInventoryChangeSource()) { self.source = source }
 
     deinit {
         startTask?.cancel()
@@ -38,7 +34,10 @@ package final class DeviceInventoryObservation {
             let (ready, readiness) = AsyncThrowingStream<Void, any Error>.makeStream()
             self.observationTask = Task { [weak self, source = self.source] in
                 var subscribed = false
-                defer { readiness.finish() }
+                defer {
+                    self?.observationTask = nil
+                    readiness.finish()
+                }
                 do {
                     try await source.follow(onReady: { [weak self] in
                         guard let self, !self.stopping, !Task.isCancelled else { return }
@@ -52,6 +51,7 @@ package final class DeviceInventoryObservation {
                         guard let self, !self.stopping, !Task.isCancelled else { return }
                         self.onChange?()
                     })
+                    throw DeviceIOError.unavailable("device-inventory-observation", "Connected-device observation ended.")
                 } catch {
                     guard let self, !self.stopping, !Task.isCancelled else { return }
                     if subscribed { self.onError?(error) }

@@ -91,6 +91,18 @@ package struct DeviceInventoryIssue: Sendable {
     }
 }
 
+package enum DeviceInventorySource: Hashable, Sendable {
+    case simulators, coreDevice
+
+    package func includes(_ device: InventoryDevice) -> Bool {
+        (device.kind == .simulator) == (self == .simulators)
+    }
+
+    func includes(_ issue: DeviceInventoryIssue) -> Bool {
+        (issue.source == .coreDevice) == (self == .coreDevice)
+    }
+}
+
 /// Devices from successful sources remain present when another source fails. A device absent from a snapshot has gone
 /// only if no source that listed it failed, which ``retains(_:)`` decides for the registry.
 package struct DeviceInventorySnapshot: Sendable {
@@ -98,12 +110,16 @@ package struct DeviceInventorySnapshot: Sendable {
     package let issues: [DeviceInventoryIssue]
     /// The catalogs that listed each device. A simulator can be listed by several Xcodes.
     package let sources: [DeviceInventoryID: Set<DeviceInventoryIssue.Source>]
+    /// CoreDevice's default-set simulator metadata, when CoreDevice was successfully read.
+    package let simulatorMetadata: [String: CoreDeviceDevice]?
 
     package init(devices: [InventoryDevice], issues: [DeviceInventoryIssue],
-                 sources: [DeviceInventoryID: Set<DeviceInventoryIssue.Source>] = [:]) {
+                 sources: [DeviceInventoryID: Set<DeviceInventoryIssue.Source>] = [:],
+                 simulatorMetadata: [String: CoreDeviceDevice]? = nil) {
         self.devices = devices
         self.issues = issues
         self.sources = sources
+        self.simulatorMetadata = simulatorMetadata
     }
 
     package func sources(of device: InventoryDevice) -> Set<DeviceInventoryIssue.Source> {
@@ -126,6 +142,16 @@ package struct DeviceInventorySnapshot: Sendable {
     }
 
     package func didRead(_ source: DeviceInventoryIssue.Source) -> Bool { !issues.contains { $0.source == source } }
+
+    package func addingCoreDevices(_ coreDevices: Self) -> Self {
+        let simulators = devices.map { item -> InventoryDevice in
+            guard case .simulator(let device) = item, device.deviceSetPath == nil,
+                  let metadata = coreDevices.simulatorMetadata else { return item }
+            return .simulator(device.withCoreDevice(metadata[device.identifier]))
+        }
+        return Self(devices: simulators + coreDevices.devices, issues: issues + coreDevices.issues,
+                    sources: sources.merging(coreDevices.sources, uniquingKeysWith: { $0.union($1) }))
+    }
 }
 
 extension InventoryDevice {
@@ -138,14 +164,29 @@ extension InventoryDevice {
 }
 
 package enum LiveDeviceInventory {
-    /// Reads simulator catalogs and one CoreDevice snapshot. Only cancellation throws: a stopped read observed nothing,
-    /// so it has no devices or issues to publish.
+    /// Reads one inventory source. Only cancellation throws: a stopped read observed nothing to publish.
     @concurrent
-    package static func read(using reads: CommandReads) async throws -> DeviceInventorySnapshot {
-        try await DeviceInventoryReader(
-            readSimulators: { try await readSimulators(using: reads) },
-            readCoreDevices: { try await readCoreDevices(using: reads) }
-        ).read()
+    package static func read(_ source: DeviceInventorySource, using reads: CommandReads) async throws -> DeviceInventorySnapshot {
+        switch source {
+        case .simulators: try await readSimulators(using: reads)
+        case .coreDevice: try await readCoreDeviceInventory { try await readCoreDevices(using: reads) }
+        }
+    }
+
+    @concurrent
+    package static func readCoreDeviceInventory(_ read: @Sendable () async throws -> Data) async throws -> DeviceInventorySnapshot {
+        do {
+            let records = try CoreDeviceInventoryDecoder.decode(await read())
+            let metadata = Dictionary(records.filter { $0.kind == .simulator }.map { ($0.udid ?? $0.identifier, $0) },
+                                      uniquingKeysWith: { first, _ in first })
+            let devices = records.filter { $0.kind != .simulator }.map(InventoryDevice.remote)
+            return DeviceInventorySnapshot(devices: devices, issues: [], simulatorMetadata: metadata)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            NSLog("NeoSimulator physical device inventory: %@", error.localizedDescription)
+            return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: error)])
+        }
     }
 
     @concurrent
@@ -207,34 +248,6 @@ package enum LiveDeviceInventory {
     }
 }
 
-/// Uses the production join and partial-result paths with replaceable source I/O.
-/// A failed source becomes an issue beside the other's devices. Cancellation ends the whole read instead,
-/// because a source that was stopped would otherwise look like devices that went away.
-package struct DeviceInventoryReader: Sendable {
-    package var readSimulators: @Sendable () async throws -> DeviceInventorySnapshot
-    package var readCoreDevices: @Sendable () async throws -> Data
-
-    package func read() async throws -> DeviceInventorySnapshot {
-        async let simulators = readSimulators()
-        let records: [CoreDeviceDevice]
-        var issues: [DeviceInventoryIssue] = []
-        do { records = try CoreDeviceInventoryDecoder.decode(await readCoreDevices()) }
-        catch is CancellationError { throw CancellationError() }
-        catch {
-            records = []
-            issues.append(DeviceInventoryIssue(source: .coreDevice, error: error))
-        }
-        let snapshot = try await simulators
-        let simulated = Dictionary(records.filter { $0.kind == .simulator }.map { ($0.udid ?? $0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
-        let devices = snapshot.devices.map { item -> InventoryDevice in
-            guard case .simulator(let device) = item, device.deviceSetPath == nil,
-                  let record = simulated[device.identifier] else { return item }
-            return .simulator(device.inventoryCopy(ownerXcodeURL: device.ownerXcodeURL, coreDevice: record))
-        } + records.filter { $0.kind != .simulator }.map(InventoryDevice.remote)
-        return DeviceInventorySnapshot(devices: devices, issues: snapshot.issues + issues, sources: snapshot.sources)
-    }
-}
-
 package struct SimulatorInventoryReader {
     package var installations: [URL]
     package var testingDeviceSetPath: String?
@@ -283,13 +296,21 @@ package struct SimulatorInventoryReader {
 }
 
 extension SimulatorHostDevice {
-    package func inventoryCopy(ownerXcodeURL: URL?, capabilities: Set<String>? = nil, coreDevice: CoreDeviceDevice? = nil, state: String? = nil, lastBootDate: Date? = nil) -> Self {
+    package func inventoryCopy(ownerXcodeURL: URL?, capabilities: Set<String>? = nil,
+                               coreDevice: CoreDeviceDevice? = nil, state: String? = nil, lastBootDate: Date? = nil) -> Self {
         Self(identifier: identifier, name: name, descriptiveName: descriptiveName, runtimeIdentifier: runtimeIdentifier,
              runtimeName: runtimeName, productFamily: productFamily, state: state ?? self.state, ownerXcodeURL: ownerXcodeURL,
              catalogXcodeURL: catalogXcodeURL, deviceSetPath: deviceSetPath, modelIdentifier: modelIdentifier, deviceTypeIdentifier: deviceTypeIdentifier,
              isAvailable: isAvailable,
-             lastUsedAt: lastUsedAt, lastBootDate: lastBootDate ?? self.lastBootDate, createdAt: createdAt, capabilities: capabilities ?? coreDevice?.capabilities ?? self.capabilities, pairIdentifiers: pairIdentifiers,
+             lastUsedAt: lastUsedAt, lastBootDate: lastBootDate ?? self.lastBootDate, createdAt: createdAt,
+             capabilities: capabilities ?? simulatorCapabilities, pairIdentifiers: pairIdentifiers,
              activePairedDeviceID: activePairedDeviceID, coreDevice: coreDevice ?? self.coreDevice)
+    }
+
+    package func withCoreDevice(_ record: CoreDeviceDevice?) -> Self {
+        var device = self
+        device.coreDevice = record
+        return device
     }
 }
 
@@ -454,12 +475,13 @@ package struct SimulatorHostDevice: Sendable, Equatable {
     package let lastBootDate: Date?
     /// Creation date of the simulator's device directory, when available.
     package let createdAt: Date?
-    package let capabilities: Set<String>
+    private let simulatorCapabilities: Set<String>
+    package var capabilities: Set<String> { coreDevice?.capabilities ?? simulatorCapabilities }
     package let pairIdentifiers: Set<String>
     /// The active companion in the same simulator device set, when the catalog identifies one.
     package let activePairedDeviceID: DeviceInventoryID?
     /// CoreDevice's matching default-set record, including host connection information.
-    package let coreDevice: CoreDeviceDevice?
+    package private(set) var coreDevice: CoreDeviceDevice?
 
     package init(identifier: String, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, productFamily: String, state: String, ownerXcodeURL: URL? = nil, catalogXcodeURL: URL? = nil, deviceSetPath: String? = nil, modelIdentifier: String? = nil, deviceTypeIdentifier: String? = nil, isAvailable: Bool = true, lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil, capabilities: Set<String> = [], pairIdentifiers: Set<String> = [], activePairedDeviceID: DeviceInventoryID? = nil, coreDevice: CoreDeviceDevice? = nil) {
         self.identifier = identifier
@@ -478,7 +500,7 @@ package struct SimulatorHostDevice: Sendable, Equatable {
         self.lastUsedAt = lastUsedAt
         self.lastBootDate = lastBootDate
         self.createdAt = createdAt
-        self.capabilities = capabilities
+        self.simulatorCapabilities = capabilities
         self.pairIdentifiers = pairIdentifiers
         self.activePairedDeviceID = activePairedDeviceID
         self.coreDevice = coreDevice

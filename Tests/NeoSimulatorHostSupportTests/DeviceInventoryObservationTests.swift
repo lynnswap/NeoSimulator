@@ -50,6 +50,20 @@ import Testing
         #expect(source.finished)
     }
 
+    @Test func streamEndingWithoutCancellationReportsObservationFailure() async throws {
+        let source = TestInventoryChanges()
+        let observation = DeviceInventoryObservation(source: source)
+        var failed = false
+        observation.onError = { _ in failed = true }
+        try await observation.start()
+        await withCheckedContinuation { continuation in
+            source.onFinish = { continuation.resume() }
+            source.events.finish()
+        }
+        #expect(failed)
+        await observation.stop()
+    }
+
     @Test(.timeLimit(.minutes(1))) func subscribingRefreshesTheInventoryAfterTheObservationGap() async throws {
         let source = TestInventoryChanges()
         let (began, signal) = AsyncStream<Void>.makeStream()
@@ -116,9 +130,8 @@ import Testing
             InventoryDevice.simulator(SimulatorHostDevice(identifier: udid, name: "Phone", descriptiveName: "Phone",
                 runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: path))
         }
-        let snapshot = try await DeviceInventoryReader(readSimulators: {
-            DeviceInventorySnapshot(devices: simulators, issues: [])
-        }, readCoreDevices: { payload }).read()
+        let snapshot = try await DeviceInventorySnapshot(devices: simulators, issues: []).addingCoreDevices(
+            LiveDeviceInventory.readCoreDeviceInventory { payload })
         let phone = try #require(snapshot.devices.first { $0.id == .coreDevice(phoneID.uuidString) })
         let joined = try #require(snapshot.devices.first { $0.id == .simulator(udid: udid, deviceSetPath: nil) })
         let clone = try #require(snapshot.devices.first { $0.id == .simulator(udid: udid, deviceSetPath: "/testing") })
@@ -245,6 +258,7 @@ private final class TestInventoryChanges: DeviceInventoryChangeSource {
     /// What each call to `initialize()` throws, until there are no more.
     var initializations: [any Error] = []
     var beforeSubscribe: (() async -> Void)?
+    var onFinish: (() -> Void)?
 
     init() { (stream, events) = AsyncThrowingStream.makeStream() }
     func initialize() async throws {
@@ -252,7 +266,10 @@ private final class TestInventoryChanges: DeviceInventoryChangeSource {
     }
 
     func follow(onReady: @escaping @MainActor () -> Void, onChange: @escaping @MainActor () -> Void) async throws {
-        defer { finished = true }
+        defer {
+            finished = true
+            onFinish?()
+        }
         await beforeSubscribe?()
         try Task.checkCancellation()
         onReady()
