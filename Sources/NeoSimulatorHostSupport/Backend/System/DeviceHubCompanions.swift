@@ -229,7 +229,7 @@ package final class DeviceHubCompanions {
             companions[xcode] = Companion(process: process)
             do {
                 try await WorkspaceClient.waitForNeoHostStartup(
-                    resultURL: resultURL, processIdentifier: process.processIdentifier,
+                    resultURL: resultURL, processIdentifier: process.processIdentifier, timeoutSeconds: 10,
                     isTerminated: { !process.isRunning })
                 guard let application = NSRunningApplication(processIdentifier: process.processIdentifier),
                     application.bundleIdentifier == ToolConstants.deviceHubBundleIdentifier,

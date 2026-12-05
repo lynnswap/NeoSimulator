@@ -307,15 +307,37 @@ struct HostModeControllerTests {
         }
     }
 
-    @Test func startupWaitObservesAnAtomicallyCreatedResult() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let result = directory.appendingPathComponent("result")
+    @Test(.timeLimit(.minutes(1))) func startupWaitAcceptsAReadyResultAfterTenSeconds() async throws {
+        let directory = try TemporaryTestDirectory()
+        let result = directory.url.appendingPathComponent("result")
         let wait = Task.immediate { try await WorkspaceClient.waitForNeoHostStartup(resultURL: result, isTerminated: { false }) }
         defer { wait.cancel() }
+        try await Task.sleep(for: .seconds(12))
         try JSONEncoder().encode(RendererStartupResult.ready).write(to: result, options: .atomic)
         try await wait.value
+    }
+
+    @Test(.timeLimit(.minutes(1))) func startupWaitReportsProcessExitWithoutAResult() async throws {
+        let directory = try TemporaryTestDirectory()
+        let result = directory.url.appendingPathComponent("result")
+        let process = Process()
+        let input = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/cat")
+        process.standardInput = input
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let wait = Task.immediate {
+            try await WorkspaceClient.waitForNeoHostStartup(resultURL: result, processIdentifier: process.processIdentifier,
+                                                           isTerminated: { false })
+        }
+        defer { wait.cancel() }
+        try input.fileHandleForWriting.close()
+        do {
+            try await wait.value
+            Issue.record("A renderer that exited without a startup result was accepted as ready")
+        } catch let error as HostOperationError {
+            #expect(error.message == "NeoSimulator exited before startup completed")
+        }
     }
 
     @Test func managedRendererLaunchIncludesTheManagersExactIdentity() async throws {
