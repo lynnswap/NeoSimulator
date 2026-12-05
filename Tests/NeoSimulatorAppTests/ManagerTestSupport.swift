@@ -85,6 +85,7 @@ actor ManagerModelSource: SimulatorManagerSource {
     nonisolated let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private var devices: [InventoryDevice]
+    private var simulatorMetadata: [String: CoreDeviceDevice]?
     private var inspectorResponse: String?
     private var holdsInspectorReads = false
     private var inspectorReads: [(device: DeviceInventoryID, finished: CheckedContinuation<CommandOutput, any Error>)] = []
@@ -146,7 +147,10 @@ actor ManagerModelSource: SimulatorManagerSource {
         installedXcodeReadCount += 1
         return [SimulatorXcode(url: URL(fileURLWithPath: "/Applications/Test Xcode.app"), version: "27.1", name: "Test Xcode")]
     }
-    func setDevices(_ devices: [InventoryDevice]) { self.devices = devices }
+    func setDevices(_ devices: [InventoryDevice], simulatorMetadata: [String: CoreDeviceDevice]? = nil) {
+        self.devices = devices
+        self.simulatorMetadata = simulatorMetadata
+    }
     private nonisolated let reads = CommandReads()
     private var heldRead: (command: SystemCommand, inventorySource: DeviceInventorySource)?
     nonisolated func stopReads() { reads.stop() }
@@ -169,7 +173,8 @@ actor ManagerModelSource: SimulatorManagerSource {
         if source == .coreDevice, let coreDeviceInventoryError {
             return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: coreDeviceInventoryError)])
         }
-        return DeviceInventorySnapshot(devices: devices.filter(source.includes), issues: [])
+        return DeviceInventorySnapshot(devices: devices.filter(source.includes), issues: [],
+                                       simulatorMetadata: source == .coreDevice ? simulatorMetadata : nil)
     }
     func holdInventoryReads(_ source: DeviceInventorySource = .simulators) { heldInventorySource = source }
     func completeInventoryRead(coreDeviceError: (any Error)? = nil) {

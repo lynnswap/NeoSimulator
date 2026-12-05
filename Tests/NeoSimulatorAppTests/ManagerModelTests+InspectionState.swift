@@ -920,23 +920,35 @@ extension ManagerModelTests {
         let first = simulator(deviceSet: "/first")
         let second = simulator(deviceSet: "/second")
         let third = simulator(deviceSet: "/third")
-        let source = ManagerModelSource(devices: [first, second, third], holdsManagement: true)
+        let remote = inspectedRemote(features: ["rebootdevice"])
+        let source = ManagerModelSource(devices: [first, second, third, remote], holdsManagement: true)
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source)
         manager.registry.stopReading()
         await manager.refresh()
 
-        // Another device can start and finish while this one's restart stays held, but not one that it overlaps.
+        // A disjoint selection can restart while the first device's restart stays held.
         manager.manage(.restart, devices: [first])
         #expect(await events.next() == .manage(.restart, [first.id]))
         #expect(!manager.canManage(.restart, deviceIDs: [first.id]))
         #expect(!manager.canManage(.restart, deviceIDs: [first.id, second.id]))
         #expect(manager.canManage(.restart, deviceIDs: [second.id]))
-        manager.manage(.restart, devices: [second])
-        #expect(await events.next() == .manage(.restart, [second.id]))
-        #expect(manager.managingDeviceIDs == [first.id, second.id] && !manager.canManage(.restart, deviceIDs: [second.id]))
+        manager.manage(.restart, devices: [second, remote])
+        #expect(await events.next() == .manage(.restart, [second.id, remote.id]))
+        #expect(manager.managingDeviceIDs == [first.id, second.id, remote.id])
+        let restarting = simulator(deviceSet: "/second", state: "Booting")
+        let updatedRemote = inspectedRemote(features: [])
+        await source.setDevices([first, restarting, third, updatedRemote])
+        await source.holdInventoryReads(.coreDevice)
+        defer { Task { await source.completeInventoryRead() } }
         await source.completeManagement(.restart, for: second.id)
+        #expect(await events.next() == .coreDeviceInventory)
+        try await wait { !manager.isRefreshingInventory && manager.inventory.contains(restarting) }
+        #expect(!manager.canManage(.restart, deviceIDs: [remote.id]))
+
+        await source.completeInventoryRead()
         try await wait { manager.managingDeviceIDs == [first.id] }
+        #expect(manager.inventory.contains(updatedRemote))
         #expect(manager.canManage(.restart, deviceIDs: [second.id]))
 
         // Work queued for a device stops only that device, even when it only attaches a screen.
