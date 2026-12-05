@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ABIBridge.git",
       "state" : {
-        "revision" : "b2a33b10970ba5f5585faceb24b285f37763a067",
-        "version" : "0.20.4"
+        "revision" : "8df8811bb6e0f8ac89238d441035957f31d7f57d",
+        "version" : "0.20.6"
       }
     },
     {
@@ -35,6 +35,15 @@
       "state" : {
         "revision" : "1756608e005be5329af18e903cc8e08a1831f29a",
         "version" : "0.15.17"
+      }
+    },
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser.git",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
       }
     },
     {
