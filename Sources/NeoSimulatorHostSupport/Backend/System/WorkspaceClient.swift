@@ -570,30 +570,38 @@ package struct WorkspaceClient: Sendable {
     @MainActor package static func waitForNeoHostStartup(
         resultURL: URL,
         processIdentifier: pid_t? = nil,
+        timeoutSeconds: Int? = nil,
         isTerminated: () -> Bool
     ) async throws {
+        enum Event { case checkResult, processExited }
+
         let descriptor = open(resultURL.deletingLastPathComponent().path, O_EVTONLY)
         guard descriptor >= 0 else {
             throw HostOperationError.io("neo-host-startup-result", "Could not observe the NeoSimulator startup result: \(String(cString: strerror(errno)))")
         }
-        let (events, continuation) = AsyncThrowingStream<Void, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (events, continuation) = AsyncThrowingStream<Event, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let files = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
             eventMask: [.write, .rename, .delete], queue: .main)
-        files.setEventHandler { continuation.yield(()) }
-        files.setRegistrationHandler { continuation.yield(()) }
+        files.setEventHandler { continuation.yield(.checkResult) }
+        files.setRegistrationHandler { continuation.yield(.checkResult) }
         files.setCancelHandler { close(descriptor) }
         files.activate()
         let process = processIdentifier.map { DispatchSource.makeProcessSource(identifier: $0, eventMask: .exit, queue: .main) }
-        process?.setEventHandler { continuation.yield(()) }
-        process?.activate()
-        let timeout = Task {
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            continuation.finish(throwing: HostOperationError.temporary(
-                "neo-host-startup-timeout", "NeoSimulator did not finish startup within 10 seconds"))
+        process?.setEventHandler {
+            continuation.yield(.processExited)
+            continuation.finish()
         }
-        defer { files.cancel(); process?.cancel(); timeout.cancel(); continuation.finish() }
-        continuation.yield(())
-        for try await _ in events {
+        process?.activate()
+        let timeout = timeoutSeconds.map { seconds in
+            Task {
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                continuation.finish(throwing: HostOperationError.temporary(
+                    "neo-host-startup-timeout", "NeoSimulator did not finish startup within \(seconds) seconds"))
+            }
+        }
+        defer { files.cancel(); process?.cancel(); timeout?.cancel(); continuation.finish() }
+        continuation.yield(.checkResult)
+        for try await event in events {
             try Task.checkCancellation()
             if FileManager.default.fileExists(atPath: resultURL.path) {
                 let data: Data
@@ -612,13 +620,13 @@ package struct WorkspaceClient: Sendable {
                     throw HostOperationError(category: .temporary, identifier: "neo-host-startup", message: message,
                                    failureReason: message, recoverySuggestion: recovery)
                 case .ready:
-                    guard !isTerminated() else {
+                    guard event != .processExited, !isTerminated() else {
                         throw HostOperationError.temporary("neo-host-startup", "NeoSimulator exited during startup")
                     }
                     return
                 }
             }
-            guard !isTerminated() else {
+            guard event != .processExited, !isTerminated() else {
                 throw HostOperationError.temporary("neo-host-startup", "NeoSimulator exited before startup completed")
             }
         }
