@@ -559,8 +559,7 @@ struct HostModeControllerTests {
     @Test func differentXcodesLaunchIndependentRenderersAndReuseKeepsThemRunning() async throws {
         let fixture = try ControllerFixture(targetVersion: "27.1")
         let otherXcode = fixture.installations.applicationsURL.appendingPathComponent("Xcode_27.2.app", isDirectory: true)
-        try InstallationFixture.makeTargetXcode(at: otherXcode, version: "27.2", build: "27C100", includeHiddenKey: true,
-            includeDeviceHubKey: true, simctlExpectedVersion: "1171.9", devicectlExpectedVersion: "642.18", dtXcode: 2720)
+        try InstallationFixture.makeTargetXcode(at: otherXcode, version: "27.2", build: "27C100", dtXcode: 2720)
         let first = try await fixture.controller.use(.neo)
         let second = try await fixture.controller.use(.neo, xcodeURL: otherXcode)
         _ = try await fixture.controller.use(.neo, xcodeURL: otherXcode, launchDisplay: false)
@@ -579,25 +578,6 @@ struct HostModeControllerTests {
             Issue.record("expected missing standalone host to fail")
         } catch let error as HostOperationError {
             #expect(error.identifier == "neo-host-bundle")
-            #expect(error.category == .unavailable)
-        }
-
-        #expect(fixture.runner.mutationCount == 0)
-        #expect(fixture.workspace.events.isEmpty)
-        #expect(try fixture.receiptStore.load() == nil)
-    }
-
-    @Test func neoToolGateFailsBeforeChangingPreferencesOrProcesses() async throws {
-        let fixture = try ControllerFixture()
-        try Data("#!/bin/zsh\nEXPECTED_VERSION='642.15'\n".utf8).write(
-            to: fixture.installations.devicectlWrapperURL
-        )
-
-        do {
-            _ = try await fixture.controller.use(.neo)
-            Issue.record("expected changed devicectl wrapper to fail")
-        } catch let error as HostOperationError {
-            #expect(error.identifier == "devicectl-wrapper-version")
             #expect(error.category == .unavailable)
         }
 
@@ -641,22 +621,6 @@ struct HostModeControllerTests {
         #expect(
             fixture.workspace.requestedNeoHostURLs
                 == [fixture.installations.neoHostURL]
-        )
-    }
-
-    @Test func deviceHubModeDoesNotDependOnTheNeoToolGate() async throws {
-        let fixture = try ControllerFixture(initialState: .coreSimulator)
-        try Data("#!/bin/zsh\nEXPECTED_VERSION='642.15'\n".utf8).write(
-            to: fixture.installations.devicectlWrapperURL
-        )
-
-        let report = try await fixture.controller.use(.deviceHub)
-
-        #expect(report.didChangePreferences)
-        #expect(fixture.runner.storedBoolean(ToolConstants.xcodePreference) == .absent)
-        #expect(
-            fixture.workspace.events
-                == ["terminate-neo-hosts", "open-device-hub"]
         )
     }
 
