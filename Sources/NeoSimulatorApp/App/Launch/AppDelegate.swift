@@ -179,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.processObservation.refresh()
-                await self?.model.rendererDevicesDidChange()
+                await self?.model.simulatorInventoryDidChange()
             }
         }
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -189,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   ["dev.lynnswap.NeoSimulator", "com.apple.dt.Xcode", "com.apple.dt.Devices"].contains(app.bundleIdentifier ?? "") else { return }
             Task { @MainActor in
                 self?.processObservation.refresh()
+                self?.startInventoryObservation()
                 if app == NSRunningApplication.current { self?.model.revalidateDevices() }
                 await self?.model.refresh()
             }
@@ -198,6 +199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processObservation.onChange = { [weak self] in
             guard let self, !self.quitting else { return }
             Task { await self.model.synchronizeConnections() }
+        }
+        processObservation.onDeviceSetChange = { [weak self] in
+            guard let self, !self.quitting else { return }
+            Task { await self.model.simulatorInventoryDidChange() }
         }
         processObservation.onError = { [weak self] in self?.model.processObservationFailed($0) }
         processObservation.onReady = { [weak self] in self?.model.processObservationRecovered() }
@@ -242,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startInventoryObservation() {
+        guard !quitting else { return }
         if activeStateObservation == nil {
             let observation = DeviceActiveStateObservation(limitedTo: { [screens] in screens.nativeCanvasDeviceIdentifiers })
             observation.onChange = { [weak self] in self?.model.activeStatesDidChange($0) }
@@ -249,28 +255,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activeStateObservation = observation
             observation.start()
         }
-        guard inventoryObservationTask == nil, inventoryObservation == nil else { return }
+        guard inventoryObservationTask == nil else { return }
+        let observation: DeviceInventoryObservation
+        if let existing = inventoryObservation {
+            observation = existing
+        } else {
+            observation = DeviceInventoryObservation()
+            inventoryObservation = observation
+            observation.onReady = { [weak self] in self?.model.inventoryObservationRecovered() }
+            observation.onChange = { [weak self] in
+                Task { await self?.model.refreshRemoteInventory() }
+            }
+            observation.onError = { [weak self] error in
+                self?.model.inventoryObservationFailed(error)
+            }
+        }
         inventoryObservationTask = Task { [weak self] in
             guard let self else { return }
             defer { self.inventoryObservationTask = nil }
             do {
-                let observation = try DeviceInventoryObservation()
-                self.inventoryObservation = observation
-                observation.onReady = { [weak self] in self?.model.inventoryObservationRecovered() }
-                observation.onChange = { [weak self] in
-                    // Preserve source-event order before the asynchronous inventory read.
-                    self?.model.inventoryObservationRecovered()
-                    self?.processObservation.refresh()
-                    Task { await self?.model.inventoryDidChange() }
-                }
-                observation.onError = { [weak self] error in
-                    self?.model.inventoryObservationFailed(error)
-                }
                 try await observation.start()
-            } catch is CancellationError {
-                await self.inventoryObservation?.stop()
             } catch {
-                self.inventoryObservation = nil
+                guard !Task.isCancelled else { return }
                 self.model.inventoryObservationFailed(error)
             }
         }
@@ -280,18 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let observationRetryTask { await observationRetryTask.value; return }
         guard !quitting else { return }
         let task = Task { [self] in
-            let starting = inventoryObservationTask
-            starting?.cancel()
-            await inventoryObservation?.stop()
-            await starting?.value
+            processObservation.refresh()
             await activeStateObservation?.stop()
-            processObservation.stop()
-            inventoryObservation = nil
             activeStateObservation = nil
             guard !quitting, !Task.isCancelled else { return }
             startInventoryObservation()
-            if hasStarted { processObservation.start() }
-            await inventoryObservationTask?.value
         }
         observationRetryTask = task
         await task.value
@@ -300,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showDevices(nil)
+        startInventoryObservation()
         Task { await model.refresh() }
         return true
     }
@@ -452,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         addItem("Show Devices", action: #selector(showDevices(_:)), to: menu)
         addItem("Settings…", action: #selector(showSettings(_:)), to: menu)
+        startInventoryObservation()
         Task { await model.refresh() }
         return menu
     }

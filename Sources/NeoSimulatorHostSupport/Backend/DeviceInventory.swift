@@ -3,11 +3,12 @@ import NeoSimulatorKit
 import Foundation
 
 extension SimulatorHostController {
-    /// Reads simulator catalogs and one CoreDevice snapshot without joining the operation order.
+    /// Reads one inventory source without joining the operation order.
     /// Inventory I/O executes outside this actor; existing renderer registrations remain the ownership source.
     /// Only cancellation throws: a stopped read observed nothing, so it has no devices or issues to publish.
-    package func inventory() async throws -> DeviceInventorySnapshot {
-        async let snapshot = LiveDeviceInventory.read(using: reads)
+    package func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot {
+        guard source == .simulators else { return try await LiveDeviceInventory.read(source, using: reads) }
+        async let snapshot = LiveDeviceInventory.read(source, using: reads)
         let owners: [RendererRegistration]
         var issues: [DeviceInventoryIssue] = []
         do { owners = try await registeredRenderers() }

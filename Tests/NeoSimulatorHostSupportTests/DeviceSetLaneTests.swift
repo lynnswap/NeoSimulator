@@ -178,6 +178,19 @@ struct DeviceSetLaneTests {
 
     // MARK: CoreDevice's initialization
 
+    @Test func aLaterRequestCanInitializeCoreDeviceAfterAFailure() async throws {
+        let failure = DeviceIOError.io("coredevice-initialization", "Service unavailable")
+        var calls = 0
+        let initialization = CoreDeviceRuntime.makeInitialization {
+            calls += 1
+            if calls == 1 { throw failure }
+        }
+        await #expect(throws: DeviceIOError.self) { try await initialization.value() }
+        try await initialization.value()
+        try await initialization.value()
+        #expect(calls == 2)
+    }
+
     @Test func aPendingInitializationBoundsItsCallersAndIsNeverReplaced() async throws {
         let gate = Gate()
         defer { gate.release() }

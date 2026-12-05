@@ -115,18 +115,11 @@ struct DeviceInventoryTests {
         let clone = Self.simulator("simulator-udid", path: "/testing")
         // A remote command ID can be the same string as a simulator UDID.
         let collision = Self.simulator("remote-command-id")
-        let calls = InventoryCalls()
-        let reader = DeviceInventoryReader(readSimulators: {
-            DeviceInventorySnapshot(devices: [normal, clone, collision].map(InventoryDevice.simulator), issues: [])
-        }, readCoreDevices: {
-            await calls.recordCoreDeviceRead()
-            return Self.coreDeviceJSON
-        })
-        let snapshot = try await reader.read()
+        let simulators = DeviceInventorySnapshot(devices: [normal, clone, collision].map(InventoryDevice.simulator), issues: [])
+        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { Self.coreDeviceJSON })
         #expect(snapshot.issues.isEmpty)
         #expect(snapshot.devices.count == 5)
         #expect(Set(snapshot.devices.map(\.id)).count == 5)
-        #expect(await calls.coreDeviceReads == 1)
         let joined = try #require(snapshot.devices.first { $0.id == .simulator(udid: normal.identifier, deviceSetPath: nil) })
         #expect(joined.capabilities == ["com.apple.coredevice.feature.customizeuistyle"])
         #expect(joined.lastConnectionDate == Date(timeIntervalSinceReferenceDate: 100))
@@ -175,14 +168,14 @@ struct DeviceInventoryTests {
     @Test(arguments: [true, false])
     func sourceFailuresRetainSuccessfulDevicesAndOriginalError(_ failCoreDevice: Bool) async throws {
         let sourceError = DeviceIOError.io("inventory-fixture", "fixture query failed")
-        let snapshot = try await DeviceInventoryReader(readSimulators: {
-            failCoreDevice
-                ? DeviceInventorySnapshot(devices: [.simulator(Self.simulator("simulator-udid"))], issues: [])
-                : DeviceInventorySnapshot(devices: [], issues: [.init(source: .simulators(xcodeURL: nil, deviceSetPath: nil), error: sourceError)])
-        }, readCoreDevices: {
+        let simulators = failCoreDevice
+            ? DeviceInventorySnapshot(devices: [.simulator(Self.simulator("simulator-udid"))], issues: [])
+            : DeviceInventorySnapshot(devices: [], issues: [.init(source: .simulators(xcodeURL: nil, deviceSetPath: nil), error: sourceError)])
+        let coreDevices = try await LiveDeviceInventory.readCoreDeviceInventory {
             if failCoreDevice { throw sourceError }
             return Self.coreDeviceJSON
-        }).read()
+        }
+        let snapshot = simulators.addingCoreDevices(coreDevices)
         let issue = try #require(snapshot.issues.first)
         #expect(snapshot.issues.count == 1)
         #expect((issue.error as? DeviceIOError)?.identifier == "inventory-fixture")
@@ -222,9 +215,9 @@ struct DeviceInventoryTests {
         let decoded = try SimulatorDeviceCatalog.decode(JSONSerialization.data(withJSONObject: catalog))
         let device = try #require(decoded.first)
         #expect(device.lastUsedAt == nil && device.createdAt == createdAt)
-        let snapshot = try await DeviceInventoryReader(
-            readSimulators: { .init(devices: [.simulator(device)], issues: []) },
-            readCoreDevices: { Data(#"{"result":{"devices":[]}}"#.utf8) }).read()
+        let simulators = DeviceInventorySnapshot(devices: [.simulator(device)], issues: [])
+        let snapshot = try await simulators.addingCoreDevices(
+            LiveDeviceInventory.readCoreDeviceInventory { Data(#"{"result":{"devices":[]}}"#.utf8) })
         #expect(snapshot.devices.first?.lastActivityDate == createdAt)
     }
 
@@ -252,25 +245,22 @@ struct DeviceInventoryTests {
             .allSatisfy { $0.activePairedDeviceID == nil })
     }
 
-    /// The other source has devices to offer, but publishing them would make the stopped source's devices look removed.
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
-    func aHeldChildStoppedByItsReadsEndsTheInventoryWithNothingToPublish(_ holdsCoreDevice: Bool) async throws {
+    func aHeldChildStoppedByItsReadsCancelsItsSource(_ holdsCoreDevice: Bool) async throws {
         let directory = try TemporaryTestDirectory()
         let held = try HeldChildren(in: directory.url)
         defer { held.release() }
         let reads = CommandReads()
         let command = try held.command(then: "", policy: .cancellable)
-        let simulator = Self.simulator("simulator-udid")
-        let reader = DeviceInventoryReader(readSimulators: {
-            if holdsCoreDevice { return DeviceInventorySnapshot(devices: [.simulator(simulator)], issues: []) }
+        let reading = Task {
+            if holdsCoreDevice {
+                return try await LiveDeviceInventory.readCoreDeviceInventory { try await reads.run(command).stdout }
+            }
             return try await SimulatorInventoryReader(installations: [URL(fileURLWithPath: "/Applications/Xcode.app")], testingDeviceSetPath: nil) { xcode, path in
                 try await SimulatorDeviceCatalog.decode(reads.run(command).stdout, deviceSetPath: path,
                                                        includeUnavailable: true, catalogXcodeURL: xcode)
             }.read()
-        }, readCoreDevices: {
-            holdsCoreDevice ? try await reads.run(command).stdout : Self.coreDeviceJSON
-        })
-        let reading = Task { try await reader.read() }
+        }
         let identifier = try #require(try await held.waitUntilStarted(1).first)
         reads.stop()
         await #expect(throws: CancellationError.self) { try await reading.value }
@@ -352,8 +342,8 @@ struct DeviceInventoryTests {
             }, readCatalog: { xcode, path in
                 try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
             }).read()
-        let joined = try await DeviceInventoryReader(readSimulators: { snapshot },
-            readCoreDevices: { Data(#"{"result":{"devices":[]}}"#.utf8) }).read()
+        let joined = try await snapshot.addingCoreDevices(
+            LiveDeviceInventory.readCoreDeviceInventory { Data(#"{"result":{"devices":[]}}"#.utf8) })
         let device = try #require(joined.devices.first { $0.id == .simulator(udid: "ready", deviceSetPath: nil) })
         guard case .simulator(let simulator) = device else { Issue.record("Expected a simulator"); return }
         #expect(simulator.lastBootDate == (fails ? nil : boot))
@@ -425,9 +415,4 @@ struct DeviceInventoryTests {
        "removed-runtime":[{"udid":"orphan","deviceTypeIdentifier":"removed-type","name":"Orphan","state":"Shutdown","isAvailable":false,"lastUsedAt":"1970-01-01T00:00:00.250Z"}]},
      "pairs":{"pair-id":{"watch":{"udid":"unavailable"},"phone":{"udid":"ready"}}}}
     """#.utf8)
-}
-
-private actor InventoryCalls {
-    private(set) var coreDeviceReads = 0
-    func recordCoreDeviceRead() { coreDeviceReads += 1 }
 }

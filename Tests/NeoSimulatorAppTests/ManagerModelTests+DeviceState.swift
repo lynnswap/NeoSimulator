@@ -19,13 +19,45 @@ import IOSurface
 @testable import NeoSimulatorSidebar
 
 extension ManagerModelTests {
+    @Test func simulatorChangesPublishWhileThePhysicalDeviceReadIsPending() async throws {
+        let stopped = simulator(state: "Shutdown")
+        let source = ManagerModelSource(devices: [stopped])
+        let model = SimulatorManagerModel(source: source)
+        model.registry.stopReading()
+        var events = source.events.makeAsyncIterator()
+        await source.holdInventoryReads(.coreDevice)
+        let refresh = Task { await model.refresh() }
+        defer { Task { await source.completeInventoryRead() } }
+        #expect(await events.next() == .coreDeviceInventory)
+        try await wait { model.inventory == [stopped] }
+
+        let booted = simulator()
+        await source.setDevices([booted])
+        await model.simulatorInventoryDidChange()
+        #expect(model.inventory == [booted])
+
+        let failure = DeviceIOError.io("coredevice-inventory", "ERROR: timeout\nAdditional diagnostic")
+        model.inventoryObservationFailed(failure)
+        await source.completeInventoryRead(coreDeviceError: failure)
+        await refresh.value
+        #expect(model.backgroundIssue == "Physical devices and virtual machines could not be read.")
+
+        let remote = inspectedRemote()
+        await source.setDevices([booted, remote])
+        await source.completeInventoryRead()
+        model.retryDeviceObservation = { model.inventoryObservationRecovered() }
+        await model.retryInventory()
+        #expect(model.inventory == [booted, remote])
+        #expect(model.backgroundIssue == nil)
+    }
+
     @Test func connectionObservationRecoveryPreservesOtherObservationFailures() {
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: []))
         model.registry.stopReading()
         model.inventoryObservationFailed(ManagerModelSource.Failure.unavailable)
         model.processObservationFailed(ManagerModelSource.Failure.unavailable)
         model.processObservationRecovered()
-        #expect(model.backgroundIssue?.contains("Live device updates are unavailable") == true)
+        #expect(model.backgroundIssue?.contains("Live updates are unavailable for physical devices and virtual machines.") == true)
         model.inventoryObservationRecovered()
         #expect(model.backgroundIssue == nil)
     }
@@ -60,9 +92,8 @@ extension ManagerModelTests {
           "hardware":{"fidelity":"simulated","udid":"same-udid"},"state":{"name":"Default"},
           "connection":{"state":"unavailable","lastConnectionDate":100}}}]}}
         """#.utf8)
-        let snapshot = try await DeviceInventoryReader(
-            readSimulators: { DeviceInventorySnapshot(devices: [defaultDevice, customDevice, newDevice], issues: []) },
-            readCoreDevices: { payload }).read()
+        let simulators = DeviceInventorySnapshot(devices: [defaultDevice, customDevice, newDevice], issues: [])
+        let snapshot = try await simulators.addingCoreDevices(LiveDeviceInventory.readCoreDeviceInventory { payload })
         #expect(snapshot.issues.isEmpty)
         #expect(snapshot.devices.first { $0.id == defaultDevice.id }?.lastConnectionDate == Date(timeIntervalSinceReferenceDate: 100))
         #expect(snapshot.devices.first { $0.id == customDevice.id }?.lastConnectionDate == nil)

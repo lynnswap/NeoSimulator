@@ -327,7 +327,7 @@ extension ManagerModelTests {
         }
         for (date, expected) in [(199_999.0, ["Beta", "Alpha"]), (200_001.0, ["Alpha", "Beta"])] {
             await source.setDevices(try devices(firstDate: date))
-            await model.inventoryDidChange()
+            await model.refreshRemoteInventory()
             try await wait(timeout: .seconds(5)) {
                 deviceNames() == expected
             }
@@ -362,7 +362,7 @@ extension ManagerModelTests {
         let revision = controller.presentationIntent.revision
         // Moving A into B's collapsed day replaces that parent's cached children.
         await source.setDevices(try devices(firstDate: 200_000))
-        await model.inventoryDidChange()
+        await model.refreshRemoteInventory()
         try await wait {
             controller.sidebar.outlineView(outline, numberOfChildrenOfItem: nil) == 1
         }

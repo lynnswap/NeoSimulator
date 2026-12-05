@@ -649,7 +649,7 @@ extension ManagerModelTests {
         #expect(await postureEvents.next() == .stopped(device.id))
         #expect(await events.next() == .manage(.restart, [device.id]))
         // Inventory still advertises the old booted simulator during restart.
-        await manager.inventoryDidChange()
+        await manager.simulatorInventoryDidChange()
         manager.setOpenDeviceScreens([device.id])
         #expect(manager.devicePostures[device.id] == nil)
         #expect(postures.identifiers == [device.id])
@@ -670,7 +670,7 @@ extension ManagerModelTests {
         #expect(postures.identifiers.count == 3 && failures.count == 1)
         manager.setOpenDeviceScreens([])
         manager.closeDevice(device.id, keepingDeviceRunning: true, after: Task {})
-        await manager.inventoryDidChange()
+        await manager.simulatorInventoryDidChange()
         #expect(await postureEvents.next() == .stopped(device.id))
         #expect(await events.next() == .close(device.id))
         #expect(manager.devicePostures.isEmpty && postures.identifiers.count == 3)
@@ -722,7 +722,7 @@ extension ManagerModelTests {
         manager.manage(.restart, devices: [device])
         #expect(await postureEvents.next() == .stopped(device.id))
         #expect(await events.next() == .manage(.restart, [device.id]))
-        await manager.inventoryDidChange()
+        await manager.simulatorInventoryDidChange()
         #expect(manager.devicePostures.isEmpty && postures.identifiers == [device.id])
         await source.completeManagement(.restart)
         for _ in 0..<200 where !manager.managingDeviceIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -1247,21 +1247,29 @@ extension ManagerModelTests {
     }
 
     /// The child never exits by itself and the accepted close is not cancelled, so only stopping the read lets the quit finish.
-    @Test func quittingStopsAnInventoryReadHeldByAnUnresponsiveChild() async throws {
+    @Test(arguments: [DeviceInventorySource.simulators, .coreDevice])
+    func quittingStopsAnInventoryReadHeldByAnUnresponsiveChild(_ inventorySource: DeviceInventorySource) async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let device = simulator()
+        let device = inventorySource == .simulators ? simulator() : inspectedRemote()
         let source = ManagerModelSource(devices: [device])
         let manager = SimulatorManagerModel(source: source)
         await manager.refresh()
         // A read that published would remove the device.
         await source.setDevices([])
         let child = try unresponsiveRead(in: directory)
-        await source.holdReads(in: child.command)
-        manager.closeDevice(device.id, keepingDeviceRunning: true, after: Task {})
+        await source.holdReads(in: child.command, inventorySource: inventorySource)
+        let remoteRead: Task<Void, Never>?
+        if inventorySource == .simulators {
+            manager.closeDevice(device.id, keepingDeviceRunning: true, after: Task {})
+            remoteRead = nil
+        } else {
+            remoteRead = Task { await manager.refreshRemoteInventory() }
+        }
         let identifier = try #require(try await child.identifier.value)
         try await manager.prepareForQuit()
+        await remoteRead?.value
         #expect(kill(identifier, 0) == -1 && errno == ESRCH)
         #expect(manager.inventory.map(\.id) == [device.id])
         #expect(manager.backgroundIssue == nil)

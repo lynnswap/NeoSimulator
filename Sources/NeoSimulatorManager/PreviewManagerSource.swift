@@ -27,7 +27,9 @@
                     productFamily: "iPhone", state: stopped ? "Shutdown" : "Booted"))
         }
 
-        package func inventory() -> DeviceInventorySnapshot { .init(devices: [device] + otherDevices, issues: []) }
+        package func inventory(_ source: DeviceInventorySource) -> DeviceInventorySnapshot {
+            .init(devices: ([device] + otherDevices).filter(source.includes), issues: [])
+        }
         package nonisolated func stopReads() {}
         package nonisolated func resumeReads() {}
         package func status() -> SimulatorHostStatus {
