@@ -1,12 +1,12 @@
 import Foundation
 import NeoSimulatorDeviceIO
 
-/// Reports changes to connected devices so the caller can reload its inventory.
+/// Publishes the CoreDevice inventory as the service reports changes.
 @MainActor
 package final class DeviceInventoryObservation {
-    /// Fires after the change stream is subscribed, before its initial inventory refresh.
+    /// Fires after the change stream is subscribed, before its initial inventory snapshot.
     package var onReady: (() -> Void)?
-    package var onChange: (() -> Void)?
+    package var onChange: ((DeviceInventorySnapshot) async -> Void)?
     package var onError: ((any Error) -> Void)?
 
     private let source: any DeviceInventoryChangeSource
@@ -39,19 +39,16 @@ package final class DeviceInventoryObservation {
                     readiness.finish()
                 }
                 do {
-                    try await source.follow(onReady: { [weak self] in
+                    try await Self.follow(source, onReady: { [weak self] in
                         guard let self, !self.stopping, !Task.isCancelled else { return }
                         subscribed = true
                         self.onReady?()
-                        // Cover changes between the earlier inventory read and subscribing.
-                        self.onChange?()
                         readiness.yield(())
                         readiness.finish()
-                    }, onChange: { [weak self] in
+                    }, publish: { [weak self] snapshot in
                         guard let self, !self.stopping, !Task.isCancelled else { return }
-                        self.onChange?()
+                        await self.onChange?(snapshot)
                     })
-                    throw DeviceIOError.unavailable("device-inventory-observation", "Connected-device observation ended.")
                 } catch {
                     guard let self, !self.stopping, !Task.isCancelled else { return }
                     if subscribed { self.onError?(error) }
@@ -64,6 +61,84 @@ package final class DeviceInventoryObservation {
         startTask = task
         defer { startTask = nil }
         try await task.value
+    }
+
+    private enum Event {
+        case membership([String: CoreDeviceInventoryMember])
+        case device(String, UUID, failure: (any Error)?)
+    }
+
+    private struct Subscription {
+        let member: CoreDeviceInventoryMember
+        let generation: UUID
+        let task: Task<Void, Never>
+        var record: CoreDeviceDevice
+    }
+
+    private static var ended: DeviceIOError {
+        .unavailable("device-inventory-observation", "Connected-device observation ended.")
+    }
+
+    /// Publishes in stream order, waiting for a retired subscription before releasing its native device.
+    private static func follow(_ source: any DeviceInventoryChangeSource, onReady: @escaping @MainActor () -> Void,
+                               publish: @MainActor (DeviceInventorySnapshot) async -> Void) async throws {
+        let (events, send) = AsyncThrowingStream<Event, any Error>.makeStream()
+        let membership = Task {
+            do {
+                try await source.follow(onReady: onReady, onMembership: { send.yield(.membership($0)) })
+                send.finish(throwing: ended)
+            } catch { send.finish(throwing: error) }
+        }
+        var subscriptions: [String: Subscription] = [:]
+        let result: Result<Void, any Error>
+        do {
+            for try await event in events {
+                try Task.checkCancellation()
+                switch event {
+                case .membership(let members):
+                    let retired = subscriptions.filter { members[$0.key]?.identity != $0.value.member.identity }
+                    for (identifier, subscription) in retired {
+                        subscriptions.removeValue(forKey: identifier)
+                        subscription.task.cancel()
+                    }
+                    for subscription in retired.values { await subscription.task.value }
+                    for (identifier, member) in members where subscriptions[identifier] == nil {
+                        try Task.checkCancellation()
+                        let record = CoreDeviceDevice(try member.read())
+                        let generation = UUID()
+                        let task = Task {
+                            let failure: any Error
+                            do {
+                                try await member.follow {
+                                    if !Task.isCancelled { send.yield(.device(identifier, generation, failure: nil)) }
+                                }
+                                failure = ended
+                            } catch { failure = error }
+                            if !Task.isCancelled { send.yield(.device(identifier, generation, failure: failure)) }
+                        }
+                        subscriptions[identifier] = Subscription(member: member, generation: generation, task: task, record: record)
+                    }
+                case .device(let identifier, let generation, let failure):
+                    // A queued event can belong to a device instance that has already been replaced.
+                    guard let subscription = subscriptions[identifier], subscription.generation == generation else { continue }
+                    if let failure { throw failure }
+                    let record = CoreDeviceDevice(try subscription.member.read())
+                    guard record != subscription.record else { continue }
+                    subscriptions[identifier]?.record = record
+                }
+                let records = subscriptions.sorted { $0.key < $1.key }.map { $0.value.record }
+                await publish(LiveDeviceInventory.coreDeviceInventory(records))
+            }
+            try Task.checkCancellation()
+            result = .success(())
+        } catch { result = .failure(error) }
+
+        send.finish()
+        membership.cancel()
+        for subscription in subscriptions.values { subscription.task.cancel() }
+        await membership.value
+        for subscription in subscriptions.values { await subscription.task.value }
+        try result.get()
     }
 
     /// Reports an initialization timeout and rejoins the shared task so observation can start

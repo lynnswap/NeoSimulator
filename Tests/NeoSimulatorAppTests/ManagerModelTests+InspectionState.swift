@@ -117,7 +117,8 @@ extension ManagerModelTests {
     }
 
     @Test func aSimulatorsFailedInfoReadAddsWhatItsInventoryKnowsToWhatItKnew() async throws {
-        let record = try #require(try CoreDeviceInventoryDecoder.decode(Data(#"{"result":{"devices":[{"identifier":"SIM","properties":{"hardware":{"fidelity":"simulated","udid":"same-udid"},"state":{"name":"Test Phone"},"connection":{"state":"connected"}},"capabilities":[]}]}}"#.utf8)).first)
+        let record = CoreDeviceDevice(identifier: "SIM", udid: "same-udid", reality: "simulated", reportedName: "Test Phone",
+            connectionState: "connected")
         guard case .simulator(let phone) = simulator() else { throw ManagerModelSource.Failure.unavailable }
         let device = InventoryDevice.simulator(phone.inventoryCopy(ownerXcodeURL: nil, coreDevice: record))
         let (source, registry) = listing(device, response: #"{"devices":{"test-runtime":[{"udid":"same-udid","name":"Details"}]}}"#)
@@ -363,7 +364,7 @@ extension ManagerModelTests {
 
     @Test func screenDropsInstallWithTheInspectorInstallerOfTheirDevice() async throws {
         func device(_ name: String, features: Set<String>) -> InventoryDevice {
-            .remote(CoreDeviceDevice(identifier: name, udid: nil, kind: .physical, name: name, reportedName: name,
+            .remote(CoreDeviceDevice(identifier: name, udid: nil, reality: "physical", name: name, reportedName: name,
                 modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
                 connectionState: "connected", pairingState: "paired", transportType: nil, bootState: "booted", preparednessState: nil,
                 capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 }), lastConnectedAt: nil, visibilityClass: nil))
@@ -603,11 +604,8 @@ extension ManagerModelTests {
 
     @Test func connectingAScreenReplacesItsFailedPostureOwnerAfterDrainingIt() async throws {
         let features = DevicePosturePayload.features
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [[
-            "identifier": "remote-command", "properties": ["hardware": ["fidelity": "physical", "hardwareModel": "V68AP"],
-                "state": ["name": "Duo"], "connection": ["state": "connected"]],
-            "capabilities": features.sorted().map { ["featureIdentifier": $0] }]]]])
-        let device = InventoryDevice.remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote-command", reality: "physical",
+            reportedName: "Duo", connectionState: "connected", capabilities: features))
         let postures = ManagerPostureConnections()
         var events = postures.events.stream.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: ManagerModelSource(devices: [device]), makeDevicePosture: postures.model)
@@ -698,12 +696,8 @@ extension ManagerModelTests {
 
     @Test func aRemoteScreenUsesItsCommandIdentityAndClosingDuringManagementPreventsResubscription() async throws {
         let features = DevicePosturePayload.features.union(["com.apple.coredevice.feature.rebootdevice"])
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [[
-            "identifier": "coredevice-command-id", "properties": [
-                "hardware": ["fidelity": "physical", "udid": "different-hardware-udid", "hardwareModel": "V68AP"],
-                "state": ["name": "Remote Duo"], "connection": ["state": "connected"]],
-            "capabilities": features.sorted().map { ["featureIdentifier": $0] }]]]])
-        let device = InventoryDevice.remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "coredevice-command-id", udid: "different-hardware-udid",
+            reality: "physical", reportedName: "Remote Duo", connectionState: "connected", capabilities: features))
         let source = ManagerModelSource(devices: [device])
         let postures = ManagerPostureConnections()
         var events = source.events.makeAsyncIterator()
@@ -981,10 +975,8 @@ extension ManagerModelTests {
     @Test func aHeldCloseOfOneDeviceHoldsOnlyThatDevicesWork() async throws {
         let first = simulator(deviceSet: "/first")
         let second = simulator(deviceSet: "/second")
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [["identifier": "remote",
-            "properties": ["hardware": ["fidelity": "physical"], "state": ["name": "Remote"], "connection": ["state": "connected"]],
-            "capabilities": [["featureIdentifier": "com.apple.coredevice.feature.viewdevicescreen"]]]]]])
-        let remote = InventoryDevice.remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        let remote = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote", reality: "physical",
+            reportedName: "Remote", connectionState: "connected", capabilities: ["com.apple.coredevice.feature.viewdevicescreen"]))
         let source = ManagerModelSource(devices: [first, second, remote], holdsManagement: true)
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source)
@@ -1205,9 +1197,7 @@ extension ManagerModelTests {
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func retiringAnOpenPublishesRefreshRequestsDeferredWhileBusy(_ cancelled: Bool) async throws {
         func remote(_ name: String) throws -> InventoryDevice {
-            let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [["identifier": "remote",
-                "properties": ["hardware": ["fidelity": "physical"], "state": ["name": name]]]]]])
-            return .remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+            .remote(CoreDeviceDevice(identifier: "remote", reality: "physical", reportedName: name))
         }
         let device = simulator()
         let next = simulator(deviceSet: "/next-set")
@@ -1259,29 +1249,21 @@ extension ManagerModelTests {
     }
 
     /// The child never exits by itself and the accepted close is not cancelled, so only stopping the read lets the quit finish.
-    @Test(arguments: [DeviceInventorySource.simulators, .coreDevice])
-    func quittingStopsAnInventoryReadHeldByAnUnresponsiveChild(_ inventorySource: DeviceInventorySource) async throws {
+    @Test func quittingStopsAnInventoryReadHeldByAnUnresponsiveChild() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let device = inventorySource == .simulators ? simulator() : inspectedRemote()
+        let device = simulator()
         let source = ManagerModelSource(devices: [device])
         let manager = SimulatorManagerModel(source: source)
         await manager.refresh()
         // A read that published would remove the device.
         await source.setDevices([])
         let child = try unresponsiveRead(in: directory)
-        await source.holdReads(in: child.command, inventorySource: inventorySource)
-        let remoteRead: Task<Void, Never>?
-        if inventorySource == .simulators {
-            manager.closeDevice(device.id, keepingDeviceRunning: true, after: Task {})
-            remoteRead = nil
-        } else {
-            remoteRead = Task { await manager.refreshRemoteInventory() }
-        }
+        await source.holdReads(in: child.command)
+        manager.closeDevice(device.id, keepingDeviceRunning: true, after: Task {})
         let identifier = try #require(try await child.identifier.value)
         try await manager.prepareForQuit()
-        await remoteRead?.value
         #expect(kill(identifier, 0) == -1 && errno == ESRCH)
         #expect(manager.inventory.map(\.id) == [device.id])
         #expect(manager.backgroundIssue == nil)
@@ -1289,6 +1271,64 @@ extension ManagerModelTests {
         await source.holdReads(in: nil)
         manager.resumeAfterCancelledQuit()
         try await wait { manager.inventory.isEmpty }
+    }
+
+    @Test func quittingCancelsTheCoreDeviceReadAndACancelledQuitStartsItAgain() async throws {
+        let device = inspectedRemote()
+        let source = ManagerModelSource(devices: [device])
+        let manager = SimulatorManagerModel(source: source)
+        await manager.refresh()
+        await source.setDevices([])
+        let (initializing, began) = AsyncStream<Void>.makeStream()
+        let (pending, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        let initialization = CoreDeviceRuntime.makeInitialization {
+            began.finish()
+            for await _ in pending {}
+        }
+        await source.holdCoreDeviceInventory(during: initialization)
+        var events = source.events.makeAsyncIterator()
+        let reading = Task { await manager.refreshRemoteInventory() }
+        defer { reading.cancel() }
+        #expect(await events.next() == .coreDeviceInventory)
+        for await _ in initializing {}
+
+        let quitting = ContinuousClock.now
+        try await manager.prepareForQuit()
+        await reading.value
+        #expect(ContinuousClock.now - quitting < DeviceOperationLimit.coreDeviceInitialization)
+        #expect(manager.inventory == [device] && manager.backgroundIssue == nil)
+
+        manager.resumeAfterCancelledQuit()
+        #expect(await events.next() == .coreDeviceInventory)
+        release.finish()
+        try await wait { manager.inventory.isEmpty }
+    }
+
+    @Test func cancelledQuitRefreshesCoreDeviceCapabilitiesReportedDuringPreparation() async throws {
+        let simulator = simulator()
+        let opening = self.simulator(deviceSet: "/opening")
+        let source = ManagerModelSource(devices: [simulator, opening])
+        let manager = SimulatorManagerModel(source: source)
+        var events = source.events.makeAsyncIterator()
+        await manager.refresh()
+        let device = try #require(manager.registry.device(for: simulator.id))
+        try #require(device.inventory.supports(.forceShutdown))
+
+        manager.openDevice(opening.id)
+        #expect(await events.next() == .open(opening.id))
+        #expect(!manager.registry.isReadingInventory(.coreDevice))
+        let quitting = Task.immediate { try await manager.quitRenderer(keepingDevicesRunning: false) }
+
+        let record = CoreDeviceDevice(identifier: "core-record", udid: "same-udid", reality: "simulated", capabilities: [])
+        let snapshot = LiveDeviceInventory.coreDeviceInventory([record])
+        await source.setCoreDeviceSimulatorMetadata(["same-udid": record])
+        await manager.refreshRemoteInventory(snapshot: snapshot)
+        #expect(device.inventory.supports(.forceShutdown))
+
+        await source.failOpen()
+        await #expect(throws: ManagerModelSource.Failure.unavailable) { try await quitting.value }
+        try await wait { !device.inventory.supports(.forceShutdown) }
     }
 
     /// Quitting releases the read and reports that the accepted change did not run.

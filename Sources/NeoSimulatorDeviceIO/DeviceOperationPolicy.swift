@@ -40,7 +40,7 @@ extension CommandPolicy {
 
 /// Limits enforced outside ``CommandPolicy``: by devicectl itself, or by a recording that owns its process.
 package enum DeviceOperationLimit {
-    /// devicectl's `--timeout` for inventory and settings reads, in seconds.
+    /// devicectl's `--timeout` for settings reads, in seconds.
     package static let devicectlQuery = 10
     /// devicectl's `--timeout` for inspector results, in seconds.
     package static let devicectlInspection = 30

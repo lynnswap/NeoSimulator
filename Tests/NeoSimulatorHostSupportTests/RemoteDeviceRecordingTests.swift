@@ -114,8 +114,7 @@ import Testing
 
     private func session(_ transport: RecordingFixtureTransport,
                          optionalSetup: RecordingFixtureGate? = nil) throws -> RemoteDeviceScreenSession {
-        let json = Data(#"{"result":{"devices":[{"identifier":"recording-command-id","properties":{"hardware":{"fidelity":"physical"},"state":{"name":"Fixture"}}}]}}"#.utf8)
-        let device = try #require(CoreDeviceInventoryDecoder.decode(json).first)
+        let device = CoreDeviceDevice(identifier: "recording-command-id", reality: "physical", reportedName: "Fixture")
         return RemoteDeviceScreenSession(device: device, makeResizeTransport: { _ in
             await optionalSetup?.hold()
             return nil

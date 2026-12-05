@@ -85,13 +85,16 @@ actor ManagerModelSource: SimulatorManagerSource {
     nonisolated let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private var devices: [InventoryDevice]
-    private var simulatorMetadata: [String: CoreDeviceDevice]?
+    private var coreDeviceSimulatorMetadata: [String: CoreDeviceDevice]?
+    private(set) var coreDeviceInventoryReadCount = 0
+    private(set) var simulatorInventoryReadCount = 0
     private var inspectorResponse: String?
     private var holdsInspectorReads = false
     private var inspectorReads: [(device: DeviceInventoryID, finished: CheckedContinuation<CommandOutput, any Error>)] = []
     private(set) var inspectorCommands: [DeviceInspectorCommand] = []
     private var heldInventorySource: DeviceInventorySource?
-    private var inventoryRead: CheckedContinuation<Void, Never>?
+    private var inventoryRead: AsyncStream<Void>.Continuation?
+    private var coreDeviceInitialization: CoreDeviceRuntime.Initialization?
     private var coreDeviceInventoryError: (any Error)?
     private var holdsManagement = false
     private var failsClose = false
@@ -147,10 +150,8 @@ actor ManagerModelSource: SimulatorManagerSource {
         installedXcodeReadCount += 1
         return [SimulatorXcode(url: URL(fileURLWithPath: "/Applications/Test Xcode.app"), version: "27.1", name: "Test Xcode")]
     }
-    func setDevices(_ devices: [InventoryDevice], simulatorMetadata: [String: CoreDeviceDevice]? = nil) {
-        self.devices = devices
-        self.simulatorMetadata = simulatorMetadata
-    }
+    func setDevices(_ devices: [InventoryDevice]) { self.devices = devices }
+    func setCoreDeviceSimulatorMetadata(_ metadata: [String: CoreDeviceDevice]) { coreDeviceSimulatorMetadata = metadata }
     private nonisolated let reads = CommandReads()
     private var heldRead: (command: SystemCommand, inventorySource: DeviceInventorySource)?
     nonisolated func stopReads() { reads.stop() }
@@ -163,24 +164,34 @@ actor ManagerModelSource: SimulatorManagerSource {
         if let heldRead { _ = try await reads.run(heldRead.command) }
     }
     func inventory(_ source: DeviceInventorySource) async throws -> DeviceInventorySnapshot {
+        if source == .coreDevice { coreDeviceInventoryReadCount += 1 }
+        else { simulatorInventoryReadCount += 1 }
         if source == heldRead?.inventorySource { try await readThroughHeldCommand() }
+        if source == .coreDevice, let coreDeviceInitialization {
+            continuation.yield(.coreDeviceInventory)
+            try await coreDeviceInitialization.value(limit: DeviceOperationLimit.coreDeviceInitialization)
+        }
         if source == heldInventorySource {
-            await withCheckedContinuation { waiting in
-                inventoryRead = waiting
-                continuation.yield(source == .simulators ? .inventory : .coreDeviceInventory)
-            }
+            let (waiting, finish) = AsyncStream<Void>.makeStream()
+            inventoryRead = finish
+            continuation.yield(source == .simulators ? .inventory : .coreDeviceInventory)
+            for await _ in waiting {}
+            try Task.checkCancellation()
         }
         if source == .coreDevice, let coreDeviceInventoryError {
             return DeviceInventorySnapshot(devices: [], issues: [.init(source: .coreDevice, error: coreDeviceInventoryError)])
         }
         return DeviceInventorySnapshot(devices: devices.filter(source.includes), issues: [],
-                                       simulatorMetadata: source == .coreDevice ? simulatorMetadata : nil)
+            simulatorMetadata: source == .coreDevice ? coreDeviceSimulatorMetadata : nil)
     }
     func holdInventoryReads(_ source: DeviceInventorySource = .simulators) { heldInventorySource = source }
+    func holdCoreDeviceInventory(during initialization: CoreDeviceRuntime.Initialization) {
+        coreDeviceInitialization = initialization
+    }
     func completeInventoryRead(coreDeviceError: (any Error)? = nil) {
         heldInventorySource = nil
         coreDeviceInventoryError = coreDeviceError
-        inventoryRead?.resume()
+        inventoryRead?.finish()
         inventoryRead = nil
     }
     func status() -> SimulatorHostStatus {

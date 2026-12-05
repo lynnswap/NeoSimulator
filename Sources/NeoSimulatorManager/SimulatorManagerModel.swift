@@ -706,12 +706,10 @@ package final class SimulatorManagerModel {
                 do { try await self.afterManagingSimulators?(action, targets) }
                 catch { presentationError = error }
                 if !self.stopping {
-                    if targets.contains(where: DeviceInventorySource.simulators.includes) {
-                        let coreDeviceRead = await self.refreshCatalog()
-                        if targets.contains(where: DeviceInventorySource.coreDevice.includes) {
-                            await coreDeviceRead?.value
-                        }
-                    } else { await self.refreshRemoteInventory() }
+                    async let remote: Void = targets.contains(where: DeviceInventorySource.coreDevice.includes)
+                        ? self.refreshRemoteInventory() : ()
+                    if targets.contains(where: DeviceInventorySource.simulators.includes) { await self.refreshCatalog() }
+                    await remote
                 }
                 let failed = report.results.contains { $0.error != nil }
                 if failed || presentationError != nil {
@@ -786,13 +784,9 @@ package final class SimulatorManagerModel {
             pendingInventorySources = [.simulators, .coreDevice]
             return
         }
-        if isRefreshingInventory {
-            pendingInventorySources.insert(.simulators)
-            await refreshRemoteInventory()
-            return
-        }
-        let coreDeviceRead = await refreshCatalog()
-        await coreDeviceRead?.value
+        async let remote: Void = refreshRemoteInventory()
+        await refreshSimulators()
+        await remote
     }
 
     private func refreshSimulators() async {
@@ -825,8 +819,7 @@ package final class SimulatorManagerModel {
         }
     }
 
-    @discardableResult
-    private func refreshCatalog() async -> Task<Void, Never>? {
+    private func refreshCatalog() async {
         if isRefreshingInventory { await withCheckedContinuation { refreshWaiters.append($0) } }
         else { isRefreshingInventory = true }
         defer {
@@ -837,18 +830,16 @@ package final class SimulatorManagerModel {
             }
             else { refreshWaiters.removeFirst().resume() }
         }
-        guard !stopping else { return nil }
-        var coreDeviceRead: Task<Void, Never>
+        guard !stopping else { return }
         repeat {
-            pendingInventorySources.removeAll()
-            // The simulator catalog can publish while CoreDevice reads the metadata it adds to those devices.
-            coreDeviceRead = Task.immediate { await refreshRemoteInventory() }
+            pendingInventorySources.remove(.simulators)
+            refreshPendingRemoteInventory()
             refreshHostStatus()
             do { try await registry.refresh(.simulators) }
             catch {
                 // What is published stays until a read completes, which a cancelled quit starts again.
                 pendingInventorySources.insert(.simulators)
-                break
+                return
             }
             bootTracker.observe(inventory)
             serviceProfileIssues = serviceProfileIssues.filter {
@@ -857,7 +848,6 @@ package final class SimulatorManagerModel {
             reconcileDevicePostures()
             updateInventoryIssue()
         } while !pendingInventorySources.isEmpty && !stopping
-        return coreDeviceRead
     }
 
     private func refreshPendingRemoteInventory() {
@@ -865,9 +855,13 @@ package final class SimulatorManagerModel {
         Task.immediate { await refreshRemoteInventory() }
     }
 
-    package func refreshRemoteInventory() async {
-        guard !stopping else { return }
-        do { try await registry.refresh(.coreDevice) }
+    package func refreshRemoteInventory(snapshot: DeviceInventorySnapshot? = nil) async {
+        guard !stopping else {
+            // The observation can survive a cancelled quit and has already recorded this change.
+            if snapshot != nil { pendingInventorySources.insert(.coreDevice) }
+            return
+        }
+        do { try await registry.refresh(.coreDevice, snapshot: snapshot) }
         catch { return }
         guard !stopping else { return }
         reconcileDevicePostures()
@@ -1161,9 +1155,10 @@ package final class SimulatorManagerModel {
         let openings = activeDeviceOperations.values.filter { $0.request != nil }.compactMap(\.task)
         cancelPendingOpens()
         registry.stopReading()
-        // Accepted changes finish below, but no child that only reads state can hold them or this wait.
+        // Accepted changes finish below, but inventory and other state reads can be cancelled.
         // Remember the inventory read before its cancellation can race with resuming the session.
         if registry.isReadingInventory(.coreDevice) { pendingInventorySources.insert(.coreDevice) }
+        registry.cancelCoreDeviceInventoryRead()
         controller.stopReads()
         defer { controller.resumeReads() }
         statusRefreshTask?.cancel()

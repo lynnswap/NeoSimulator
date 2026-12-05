@@ -246,14 +246,12 @@ extension ManagerModelTests {
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
         func devices(firstDate: Double = 100, firstConnection: String = "connected") throws -> [InventoryDevice] {
-            let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [
-                ["identifier": "A", "properties": ["hardware": ["fidelity": "physical"], "state": ["name": "Alpha"],
-                    "connection": ["state": firstConnection, "lastConnectionDate": firstDate]],
-                    "capabilities": [["featureIdentifier": "com.apple.coredevice.feature.viewdevicescreen"]]],
-                ["identifier": "B", "properties": ["hardware": ["fidelity": "physical"], "state": ["name": "Beta"],
-                    "connection": ["state": "connected", "lastConnectionDate": 200_000]]],
-            ]]])
-            return try CoreDeviceInventoryDecoder.decode(data).map(InventoryDevice.remote)
+            [
+                CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "Alpha", connectionState: firstConnection,
+                    capabilities: ["com.apple.coredevice.feature.viewdevicescreen"], lastConnectedAt: Date(timeIntervalSinceReferenceDate: firstDate)),
+                CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "Beta", connectionState: "connected",
+                    lastConnectedAt: Date(timeIntervalSinceReferenceDate: 200_000)),
+            ].map(InventoryDevice.remote)
         }
         let source = ManagerModelSource(devices: try devices())
         let model = SimulatorManagerModel(source: source)

@@ -404,10 +404,8 @@ import Testing
         return DeviceInspector(device: .simulator(item), simulatorXcodeURL: xcode, transport: transport)
     }
     private static func remote(transport: DeviceInspectorTransport) throws -> DeviceInspector {
-        let data = Data(#"""
-        {"result":{"devices":[{"identifier":"core-command-id","properties":{"hardware":{"fidelity":"physical","udid":"hardware-udid"},"state":{"name":"Remote Phone"},"connection":{"state":"connected"}}}]}}
-        """#.utf8)
-        let device = try #require(CoreDeviceInventoryDecoder.decode(data).first)
+        let device = CoreDeviceDevice(identifier: "core-command-id", udid: "hardware-udid", reality: "physical",
+            reportedName: "Remote Phone", connectionState: "connected")
         return DeviceInspector(device: .remote(device), simulatorXcodeURL: nil, transport: transport)
     }
     private static func output(_ string: String) -> CommandOutput { CommandOutput(terminationStatus: 0, stdout: Data(string.utf8), stderr: Data()) }

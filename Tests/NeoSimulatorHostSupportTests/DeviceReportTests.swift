@@ -176,10 +176,8 @@ import Testing
     }
 
     private static func remote(identifier: String = "report-device", reality: String = "physical", transport: DeviceInspectorTransport) throws -> DeviceInspector {
-        let data = Data("""
-        {"result":{"devices":[{"identifier":"\(identifier)","properties":{"hardware":{"fidelity":"\(reality)","udid":"hardware-id"},"state":{"name":"Fixture"}},"capabilities":[{"featureIdentifier":"com.apple.coredevice.feature.listFiles"},{"featureIdentifier":"com.apple.coredevice.feature.transferFiles"}]}]}}
-        """.utf8)
-        let device = try #require(CoreDeviceInventoryDecoder.decode(data).first)
+        let device = CoreDeviceDevice(identifier: identifier, udid: "hardware-id", reality: reality, reportedName: "Fixture",
+            capabilities: ["com.apple.coredevice.feature.listFiles", "com.apple.coredevice.feature.transferFiles"])
         return DeviceInspector(device: .remote(device), simulatorXcodeURL: nil, transport: transport)
     }
     private static func output(_ text: String) -> CommandOutput { CommandOutput(terminationStatus: 0, stdout: Data(text.utf8), stderr: Data()) }

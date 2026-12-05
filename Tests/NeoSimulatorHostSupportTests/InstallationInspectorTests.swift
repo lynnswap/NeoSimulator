@@ -955,13 +955,9 @@ struct SimulatorSettingsBackendTests {
     }
 
     private func remote(_ reality: String, features: [String], connection: String = "connected") throws -> InventoryDevice {
-        let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [[
-            "identifier": "core-device", "properties": [
-                "hardware": ["fidelity": reality, "udid": "hardware-udid"],
-                "state": ["name": "Fixture Device"], "connection": ["state": connection]],
-            "capabilities": features.map { ["featureIdentifier": "com.apple.coredevice.feature." + $0] }
-        ]]]])
-        return .remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        .remote(CoreDeviceDevice(identifier: "core-device", udid: "hardware-udid", reality: reality,
+            reportedName: "Fixture Device", connectionState: connection,
+            capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 })))
     }
 
     @Test(.timeLimit(.minutes(1))) func aCancelledReadPublishesNothing() async {

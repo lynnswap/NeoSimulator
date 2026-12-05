@@ -3223,8 +3223,8 @@ struct RemoteDeviceScreenTests {
     }
 
     private func device(identifier: String = "command-identifier") throws -> CoreDeviceDevice {
-        let data = Data(#"{"result":{"devices":[{"identifier":"\#(identifier)","properties":{"hardware":{"fidelity":"physical","udid":"hardware-identifier"},"state":{"name":"Fixture Device"},"connection":{"state":"connected"}},"capabilities":[]}]}}"#.utf8)
-        return try #require(CoreDeviceInventoryDecoder.decode(data).first)
+        return CoreDeviceDevice(identifier: identifier, udid: "hardware-identifier", reality: "physical",
+            reportedName: "Fixture Device", connectionState: "connected")
     }
 }
 

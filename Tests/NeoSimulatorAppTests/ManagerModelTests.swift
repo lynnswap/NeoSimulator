@@ -21,31 +21,9 @@ import IOSurface
 @Suite(.serialized, .timeLimit(.minutes(1))) @MainActor
 struct ManagerModelTests {
     static func pairingDevice(paired: Bool, pairingState: String? = nil) throws -> InventoryDevice {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "result": [
-                "devices": [
-                    [
-                        "identifier": "remote",
-                        "properties": [
-                            "hardware": paired ? ["fidelity": "physical"] : [:],
-                            "state": ["name": "Remote"],
-                            "connection": [
-                                "state": "disconnected",
-                                "pairingState": pairingState ?? (paired ? "paired" : "unpaired")
-                            ],
-                        ],
-                        "capabilities": [
-                            [
-                                "featureIdentifier": paired
-                                    ? "com.apple.coredevice.feature.viewdevicescreen"
-                                    : "com.apple.coredevice.feature.inititatepairing"
-                            ]
-                        ]
-                    ]
-                ]
-            ]
-        ])
-        return .remote(try #require(CoreDeviceInventoryDecoder.decode(data).first))
+        .remote(CoreDeviceDevice(identifier: "remote", reality: paired ? "physical" : "unknown", reportedName: "Remote",
+            connectionState: "disconnected", pairingState: pairingState ?? (paired ? "paired" : "unpaired"),
+            capabilities: [paired ? "com.apple.coredevice.feature.viewdevicescreen" : "com.apple.coredevice.feature.inititatepairing"]))
     }
 
     /// Puts up `action`'s sheet about the first of two listed devices, then selects the second while it waits.
@@ -90,7 +68,7 @@ struct ManagerModelTests {
     func inspectedRemote(
         _ identifier: String = "inspected-device", connection: String = "connected", pairingState: String = "paired",
                                  features: Set<String> = ["streamapplist", "configurationprofiles", "provisioningprofiles", "listFiles"]) -> InventoryDevice {
-        .remote(CoreDeviceDevice(identifier: identifier, udid: nil, kind: .physical, name: identifier, reportedName: identifier,
+        .remote(CoreDeviceDevice(identifier: identifier, udid: nil, reality: "physical", name: identifier, reportedName: identifier,
             modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
                 connectionState: connection, pairingState: pairingState, transportType: nil, bootState: "booted",
                 preparednessState: nil,
