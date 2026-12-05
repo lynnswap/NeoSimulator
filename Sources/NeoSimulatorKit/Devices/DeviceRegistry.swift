@@ -27,7 +27,11 @@ public final class DeviceRegistry {
     }
     @ObservationIgnored private var models: [DeviceInventoryID: DeviceModel] = [:]
     @ObservationIgnored private var readsStopped = false
-    @ObservationIgnored private var reads: [DeviceInventorySource: (running: Task<Void, any Error>, queued: Task<Void, any Error>?)] = [:]
+    private struct InventoryRead {
+        let task: Task<Void, any Error>
+        var snapshot: DeviceInventorySnapshot?
+    }
+    @ObservationIgnored private var reads: [DeviceInventorySource: (running: InventoryRead, queued: InventoryRead?)] = [:]
     @ObservationIgnored private var simulatorMetadata: [String: CoreDeviceDevice]?
     /// The devices that a screen connected to after the running simulator read began.
     @ObservationIgnored private var connectedDuringRead: Set<DeviceInventoryID> = []
@@ -57,7 +61,12 @@ public final class DeviceRegistry {
     }
 
     package func refresh(_ kind: DeviceInventorySource, snapshot: DeviceInventorySnapshot? = nil) async throws {
-        let task = reads[kind]?.queued ?? beginInventoryRead(kind, snapshot: snapshot)
+        let task: Task<Void, any Error>
+        if let queued = reads[kind]?.queued {
+            // A read requested after an operation must fetch current inventory. A queued observation may predate it.
+            if snapshot == nil { reads[kind]?.queued?.snapshot = nil }
+            task = queued.task
+        } else { task = beginInventoryRead(kind, snapshot: snapshot) }
         try await task.value
         try Task.checkCancellation()
     }
@@ -65,23 +74,25 @@ public final class DeviceRegistry {
     package func isReadingInventory(_ source: DeviceInventorySource) -> Bool { reads[source] != nil }
 
     package func cancelCoreDeviceInventoryRead() {
-        reads[.coreDevice]?.running.cancel()
-        reads[.coreDevice]?.queued?.cancel()
+        reads[.coreDevice]?.running.task.cancel()
+        reads[.coreDevice]?.queued?.task.cancel()
     }
 
     private func beginInventoryRead(_ kind: DeviceInventorySource, snapshot observed: DeviceInventorySnapshot?) -> Task<Void, any Error> {
-        let previous = reads[kind]?.running
+        let previous = reads[kind]?.running.task
         let task = Task { [weak self, source] in
             _ = await previous?.result
             defer { self?.inventoryReadEnded(kind) }
             try Task.checkCancellation()
             if kind == .simulators { self?.connectedDuringRead = [] }
-            let snapshot = if let observed { observed } else { try await source.inventory(kind) }
+            let requested = if let self { self.reads[kind]?.running.snapshot } else { observed }
+            let snapshot = if let requested { requested } else { try await source.inventory(kind) }
             try Task.checkCancellation()
             self?.apply(snapshot, from: kind)
         }
-        if let previous { reads[kind] = (previous, task) }
-        else { reads[kind] = (task, nil) }
+        let read = InventoryRead(task: task, snapshot: observed)
+        if previous != nil { reads[kind]?.queued = read }
+        else { reads[kind] = (read, nil) }
         return task
     }
 
@@ -196,7 +207,7 @@ public final class DeviceRegistry {
     }
 
     package func finishReading() async {
-        if let coreDeviceRead = reads[.coreDevice] { _ = await (coreDeviceRead.queued ?? coreDeviceRead.running).result }
+        if let coreDeviceRead = reads[.coreDevice] { _ = await (coreDeviceRead.queued ?? coreDeviceRead.running).task.result }
         for model in Array(models.values) { await model.finishReading() }
     }
 

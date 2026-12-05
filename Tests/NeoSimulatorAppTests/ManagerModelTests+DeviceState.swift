@@ -49,18 +49,20 @@ extension ManagerModelTests {
         await model.retryInventory()
         #expect(model.inventory == [booted, remote])
         #expect(model.backgroundIssue == nil)
+    }
 
+    @Test func startingASimulatorPublishesItsCoreDeviceCapabilitiesFromItsOwnChange() async throws {
         @MainActor final class RecordChanges: DeviceInventoryChangeSource {
             let membership = AsyncStream<Void>.makeStream()
             let changes = AsyncStream<Void>.makeStream()
-            var capabilities: Set<String> = []
+            var record = CoreDeviceInventoryRecord(identifier: "core-record", udid: "same-udid", reality: "simulated",
+                                                   connectionState: "unavailable", bootState: "shutdown")
 
             func initialize() async throws {}
             func follow(onReady: @escaping @MainActor () -> Void,
                         onMembership: @escaping @MainActor ([String: CoreDeviceInventoryMember]) -> Void) async throws {
                 let member = CoreDeviceInventoryMember(identity: ObjectIdentifier(self), read: {
-                    CoreDeviceInventoryRecord(identifier: "core-record", udid: "same-udid", reality: "simulated",
-                                              capabilities: self.capabilities)
+                    self.record
                 }, follow: { changed in
                     for await _ in self.changes.stream { changed() }
                 })
@@ -70,6 +72,14 @@ extension ManagerModelTests {
             }
         }
 
+        let stopped = simulator(state: "Shutdown")
+        let shutdownCapability = "com.apple.dt.coredevice.device.shutdown"
+        let source = ManagerModelSource(devices: [stopped], holdsManagement: true)
+        var events = source.events.makeAsyncIterator()
+        let model = SimulatorManagerModel(source: source)
+        model.registry.stopReading()
+        await model.refresh()
+        let explicitReads = await source.coreDeviceInventoryReadCount
         let records = RecordChanges()
         let observation = DeviceInventoryObservation(source: records)
         observation.onChange = { await model.refreshRemoteInventory(snapshot: $0) }
@@ -77,40 +87,47 @@ extension ManagerModelTests {
             records.membership.continuation.finish()
             records.changes.continuation.finish()
         }
-        let device = try #require(model.registry.device(for: booted.id))
+        let device = try #require(model.registry.device(for: stopped.id))
         try await observation.start()
-        try await wait { !device.inventory.supports(.forceShutdown) }
-        records.capabilities = ["com.apple.dt.coredevice.device.shutdown"]
+        try await wait { !device.inventory.capabilities.contains(shutdownCapability) }
+
+        model.manage(.start, devices: [device.inventory])
+        #expect(await events.next() == .manage(.start, [stopped.id]))
+        await source.setDevices([simulator()])
+        await source.completeManagement(.start)
+        try await wait { model.managingDeviceIDs.isEmpty }
+        #expect(!device.inventory.supports(.forceShutdown))
+
+        records.record = .init(identifier: "core-record", udid: "same-udid", reality: "simulated",
+                               connectionState: "connected", bootState: "booted", capabilities: [shutdownCapability])
         records.changes.continuation.yield(())
         try await wait { device.inventory.supports(.forceShutdown) }
+        #expect(await source.coreDeviceInventoryReadCount == explicitReads)
         await observation.stop()
     }
 
-    @Test func startingASimulatorRefreshesItsCoreDeviceCapabilitiesWithoutAnEvent() async throws {
-        let stopped = simulator(state: "Shutdown")
-        let shutdownCapability = "com.apple.dt.coredevice.device.shutdown"
-        func coreDevice(booted: Bool) -> CoreDeviceDevice {
-            CoreDeviceDevice(identifier: "core-record", udid: "same-udid", kind: .simulator, name: stopped.name, reportedName: stopped.name,
-                modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
-                connectionState: booted ? "connected" : "unavailable", pairingState: nil, transportType: nil,
-                bootState: booted ? "booted" : "shutdown", preparednessState: nil,
-                capabilities: booted ? [shutdownCapability] : [], lastConnectedAt: nil, visibilityClass: nil)
-        }
-        let source = ManagerModelSource(devices: [stopped], holdsManagement: true)
-        await source.setDevices([stopped], simulatorMetadata: ["same-udid": coreDevice(booted: false)])
+    @Test func anExplicitCoreDeviceReadFetchesNewInventoryWhenAnObservationIsQueued() async throws {
+        let older = inspectedRemote(features: ["rebootdevice"])
+        let newer = inspectedRemote(features: [])
+        let source = ManagerModelSource(devices: [newer])
+        let model = SimulatorManagerModel(source: source)
+        model.registry.stopReading()
         var events = source.events.makeAsyncIterator()
-        let manager = SimulatorManagerModel(source: source)
-        await manager.refresh()
-        let device = try #require(manager.registry.device(for: stopped.id))
-        try #require(!device.inventory.capabilities.contains(shutdownCapability))
+        await source.holdInventoryReads(.coreDevice)
+        let held = Task.immediate { await model.refreshRemoteInventory() }
+        #expect(await events.next() == .coreDeviceInventory)
 
-        manager.manage(.start, devices: [device.inventory])
-        #expect(await events.next() == .manage(.start, [stopped.id]))
-        await source.setDevices([simulator()], simulatorMetadata: ["same-udid": coreDevice(booted: true)])
-        await source.completeManagement(.start)
+        let observed = Task.immediate {
+            await model.refreshRemoteInventory(snapshot: DeviceInventorySnapshot(devices: [older], issues: []))
+        }
+        let requested = Task.immediate { await model.refreshRemoteInventory() }
+        await source.completeInventoryRead()
+        await held.value
+        await observed.value
+        await requested.value
 
-        try await wait { manager.managingDeviceIDs.isEmpty }
-        try await wait { device.inventory.supports(.forceShutdown) }
+        #expect(await source.coreDeviceInventoryReadCount == 2)
+        #expect(model.inventory == [newer])
     }
 
     @Test func connectionObservationRecoveryPreservesOtherObservationFailures() {
