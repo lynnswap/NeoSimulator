@@ -1305,6 +1305,32 @@ extension ManagerModelTests {
         try await wait { manager.inventory.isEmpty }
     }
 
+    @Test func cancelledQuitRefreshesCoreDeviceCapabilitiesReportedDuringPreparation() async throws {
+        let simulator = simulator()
+        let opening = self.simulator(deviceSet: "/opening")
+        let source = ManagerModelSource(devices: [simulator, opening])
+        let manager = SimulatorManagerModel(source: source)
+        var events = source.events.makeAsyncIterator()
+        await manager.refresh()
+        let device = try #require(manager.registry.device(for: simulator.id))
+        try #require(device.inventory.supports(.forceShutdown))
+
+        manager.openDevice(opening.id)
+        #expect(await events.next() == .open(opening.id))
+        #expect(!manager.registry.isReadingInventory(.coreDevice))
+        let quitting = Task.immediate { try await manager.quitRenderer(keepingDevicesRunning: false) }
+
+        let record = CoreDeviceDevice(identifier: "core-record", udid: "same-udid", reality: "simulated", capabilities: [])
+        let snapshot = LiveDeviceInventory.coreDeviceInventory([record])
+        await source.setCoreDeviceSimulatorMetadata(["same-udid": record])
+        await manager.refreshRemoteInventory(snapshot: snapshot)
+        #expect(device.inventory.supports(.forceShutdown))
+
+        await source.failOpen()
+        await #expect(throws: ManagerModelSource.Failure.unavailable) { try await quitting.value }
+        try await wait { !device.inventory.supports(.forceShutdown) }
+    }
+
     /// Quitting releases the read and reports that the accepted change did not run.
     @Test func quittingStopsAManagementCatalogReadHeldByAnUnresponsiveChild() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

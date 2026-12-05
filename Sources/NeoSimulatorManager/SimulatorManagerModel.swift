@@ -856,7 +856,11 @@ package final class SimulatorManagerModel {
     }
 
     package func refreshRemoteInventory(snapshot: DeviceInventorySnapshot? = nil) async {
-        guard !stopping else { return }
+        guard !stopping else {
+            // The observation can survive a cancelled quit and has already recorded this change.
+            if snapshot != nil { pendingInventorySources.insert(.coreDevice) }
+            return
+        }
         do { try await registry.refresh(.coreDevice, snapshot: snapshot) }
         catch { return }
         guard !stopping else { return }
