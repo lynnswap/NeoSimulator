@@ -86,6 +86,33 @@ extension ManagerModelTests {
         await observation.stop()
     }
 
+    @Test func startingASimulatorRefreshesItsCoreDeviceCapabilitiesWithoutAnEvent() async throws {
+        let stopped = simulator(state: "Shutdown")
+        let shutdownCapability = "com.apple.dt.coredevice.device.shutdown"
+        func coreDevice(booted: Bool) -> CoreDeviceDevice {
+            CoreDeviceDevice(identifier: "core-record", udid: "same-udid", kind: .simulator, name: stopped.name, reportedName: stopped.name,
+                modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
+                connectionState: booted ? "connected" : "unavailable", pairingState: nil, transportType: nil,
+                bootState: booted ? "booted" : "shutdown", preparednessState: nil,
+                capabilities: booted ? [shutdownCapability] : [], lastConnectedAt: nil, visibilityClass: nil)
+        }
+        let source = ManagerModelSource(devices: [stopped], holdsManagement: true)
+        await source.setDevices([stopped], simulatorMetadata: ["same-udid": coreDevice(booted: false)])
+        var events = source.events.makeAsyncIterator()
+        let manager = SimulatorManagerModel(source: source)
+        await manager.refresh()
+        let device = try #require(manager.registry.device(for: stopped.id))
+        try #require(!device.inventory.capabilities.contains(shutdownCapability))
+
+        manager.manage(.start, devices: [device.inventory])
+        #expect(await events.next() == .manage(.start, [stopped.id]))
+        await source.setDevices([simulator()], simulatorMetadata: ["same-udid": coreDevice(booted: true)])
+        await source.completeManagement(.start)
+
+        try await wait { manager.managingDeviceIDs.isEmpty }
+        try await wait { device.inventory.supports(.forceShutdown) }
+    }
+
     @Test func connectionObservationRecoveryPreservesOtherObservationFailures() {
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: []))
         model.registry.stopReading()
