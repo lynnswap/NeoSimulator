@@ -249,8 +249,8 @@ struct SimulatorHostTests {
 
     static let carPlayFeatures = externalDisplayFeatures.union([DeviceCapabilities.carPlay])
 
-    static let scenarios = [LocationScenario(name: "City Run", localizedName: "City Run"),
-                                    LocationScenario(name: "Freeway Drive", localizedName: "Freeway Drive")]
+    static let scenarios = [SimulatorLocationScenario(name: "City Run", displayName: "City Run"),
+                            SimulatorLocationScenario(name: "Freeway Drive", displayName: "Freeway Drive")]
 
     /// Clears location preferences and returns their restoration closure.
     func removeLocationPreferences() -> () -> Void {

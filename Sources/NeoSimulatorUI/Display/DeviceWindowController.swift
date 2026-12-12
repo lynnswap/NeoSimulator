@@ -1032,7 +1032,7 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
     }
 
     /// Features ▸ Location: Custom Location… asks for a coordinate first.
-    package func selectLocation(_ selection: LocationSelection) {
+    package func selectLocation(_ selection: DeviceLocationSelection) {
         guard !closed, session.canPerformCommands else { return }
         guard selection == .custom else {
             changeLocation { [session] in try await session.selectLocation(selection) }
@@ -1047,11 +1047,9 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
         // The window takes its device window's level, also when Stay on Top
         // changes, so that the device window cannot hide it.
         customLocation.window?.level = window?.level ?? .normal
-        let defaults = HostPreferences.defaults
         do {
-            let coordinate = try DeviceLocationPreset.load(for: session.device.identity.preferenceIdentifier, among: session.locationScenarios)?.coordinate
-            customLocation.show(latitude: coordinate?.latitude ?? defaults.double(forKey: HostPreferences.locationLatitude),
-                                longitude: coordinate?.longitude ?? defaults.double(forKey: HostPreferences.locationLongitude))
+            let coordinate = try DeviceLocationPreset.customCoordinate(for: session.device.identity.preferenceIdentifier)
+            customLocation.show(latitude: coordinate.latitude, longitude: coordinate.longitude)
         } catch { present(error) }
     }
 

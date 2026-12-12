@@ -171,7 +171,7 @@ package enum HostPreferences {
     package static let gifUseDither = "GifUseDither"
     package static let gifDitherDepth = "GifDitherDepth"
     /// The last Features ▸ Location choice, which each connection restores:
-    /// see `LocationSelection`.
+    /// see `DeviceLocationSelection`.
     package static let locationMode = "LocationMode"
     package static let locationScenario = "LocationScenario"
     /// The coordinate Custom Location… last set.
@@ -213,7 +213,7 @@ package enum HostPreferences {
             screenShotSaveLocation: defaultScreenshotLocation(), screenShotUseMask: false,
             slowMotionAnimation: false, graphicsQualityOverride: GraphicsQuality.deviceDefault.rawValue,
             gifMaxFramerate: 10, gifMaxFrameSize: 640, gifUseDither: true, gifDitherDepth: 4.0,
-            locationMode: LocationSelection.customMode, locationLatitude: 37.785834, locationLongitude: -122.406417,
+            locationMode: DeviceLocationSelection.customMode, locationLatitude: 37.785834, locationLongitude: -122.406417,
             enableKeyboardSync: true, connectHardwareKeyboard: true, useTrackpadForce: true,
             showSingleTouches: false, showPinches: true, showPinchPivotPoint: false, highlightEdgeGestures: false,
             pasteboardAutomaticSync: true, allowsMoveByDragOnWindowChrome: true,
@@ -232,23 +232,18 @@ package enum HostPreferences {
     }
 }
 
-/// Per-device location selection, persisted as the last app-wide choice.
-package enum LocationSelection: Hashable {
-    case none, custom
-    /// A runtime scenario, by its `LocationScenario.name`.
-    case scenario(String)
-
+extension DeviceLocationSelection {
     package static let noneMode = 5101, customMode = 5102
     /// Scenario menu tag stored in Simulator.app preferences.
     package static let scenarioMode = 5103
 
     /// Unknown modes or scenarios unavailable to this device restore as None.
-    package static func saved(among scenarios: [LocationScenario]) -> Self {
+    package static func saved(among scenarios: [SimulatorLocationScenario]) -> Self {
         let defaults = HostPreferences.defaults
         let mode = defaults.integer(forKey: HostPreferences.locationMode)
-        guard mode > customMode else { return mode == customMode ? .custom : .none }
+        guard mode > customMode else { return mode == customMode ? .custom : .disabled }
         guard let name = defaults.string(forKey: HostPreferences.locationScenario),
-              scenarios.contains(where: { $0.name == name }) else { return .none }
+              scenarios.contains(where: { $0.name == name }) else { return .disabled }
         return .scenario(name)
     }
 
@@ -256,7 +251,7 @@ package enum LocationSelection: Hashable {
     package func save() {
         let defaults = HostPreferences.defaults
         switch self {
-        case .none: defaults.set(Self.noneMode, forKey: HostPreferences.locationMode)
+        case .disabled: defaults.set(Self.noneMode, forKey: HostPreferences.locationMode)
         case .custom: defaults.set(Self.customMode, forKey: HostPreferences.locationMode)
         case .scenario(let name):
             defaults.set(name, forKey: HostPreferences.locationScenario)
@@ -279,58 +274,6 @@ extension SimulatorHostDevice {
                   runtimeIdentifier: device.runtimeIdentifier, runtimeName: device.runtimeName, productFamily: family,
                   state: device.isBooted ? "Booted" : "Shutdown", ownerXcodeURL: ownerXcodeURL,
                   deviceSetPath: device.deviceSetPath, lastBootDate: device.lastBootDate)
-    }
-}
-
-/// Shared desired locations survive a renderer handoff without replacing another device's choice.
-package struct DeviceLocationPreset {
-    package let selection: LocationSelection
-    package let coordinate: (latitude: Double, longitude: Double)?
-
-    package static func load(for identifier: String, among scenarios: [LocationScenario]) throws -> Self? {
-        let defaults = try store()
-        guard defaults.synchronize() else { throw SimulatorError.operation("Could not read the saved simulator location.") }
-        let key = "DeviceLocationPreset.\(identifier)"
-        guard let value = defaults.object(forKey: key) else { return nil }
-        guard let record = value as? [String: Any], let mode = record["mode"] as? String else {
-            throw SimulatorError.operation("The saved simulator location is invalid.")
-        }
-        switch mode {
-        case "none": return Self(selection: .none, coordinate: nil)
-        case "custom":
-            guard let latitude = record["latitude"] as? Double, let longitude = record["longitude"] as? Double,
-                  (-90...90).contains(latitude), (-180...180).contains(longitude) else {
-                throw SimulatorError.operation("The saved simulator coordinates are invalid.")
-            }
-            return Self(selection: .custom, coordinate: (latitude, longitude))
-        case "scenario":
-            guard let name = record["scenario"] as? String else {
-                throw SimulatorError.operation("The saved simulator location scenario is invalid.")
-            }
-            return Self(selection: scenarios.contains { $0.name == name } ? .scenario(name) : .none, coordinate: nil)
-        default: throw SimulatorError.operation("The saved simulator location is invalid.")
-        }
-    }
-
-    package func save(for identifier: String) throws {
-        let defaults = try Self.store()
-        var record: [String: Any]
-        switch selection {
-        case .none: record = ["mode": "none"]
-        case .custom:
-            guard let coordinate else { throw SimulatorError.operation("No simulator coordinates were provided.") }
-            record = ["mode": "custom", "latitude": coordinate.latitude, "longitude": coordinate.longitude]
-        case .scenario(let name): record = ["mode": "scenario", "scenario": name]
-        }
-        defaults.set(record, forKey: "DeviceLocationPreset.\(identifier)")
-        guard defaults.synchronize() else { throw SimulatorError.operation("Could not save the simulator location.") }
-    }
-
-    private static func store() throws -> UserDefaults {
-        guard let defaults = HostPreferences.deviceSettingsDefaults else {
-            throw SimulatorError.operation("The simulator location settings are unavailable.")
-        }
-        return defaults
     }
 }
 
@@ -487,9 +430,9 @@ package final class DeviceSession {
     /// changes rotate the display. A manual rotation does not change it.
     @ObservationIgnored private var guestAngle: Double?
     /// The location routes the device's runtime listed.
-    package var locationScenarios: [LocationScenario] { model.locationScenarios }
+    package var locationScenarios: [SimulatorLocationScenario] { model.settings.locationScenarios }
     /// Last location chosen for the device; CoreSimulator does not report the guest's location.
-    package var location: LocationSelection? { model.location }
+    package var location: DeviceLocationSelection? { model.settings.locationSelection }
     /// Whether this session has a location to send when the device recovers: the model can know one this session has not sent.
     @ObservationIgnored private var hasChosenLocation = false
 
@@ -1336,17 +1279,17 @@ package final class DeviceSession {
         model.settings.observe(locationScenarios: scenarios)
         guard !scenarios.isEmpty, !hasChosenLocation else { return }
         if let preset = try DeviceLocationPreset.load(for: device.identity.preferenceIdentifier, among: scenarios) {
-            try await use(preset.selection, coordinate: preset.coordinate, savesDevicePreset: false)
+            try await use(preset, savesDevicePreset: false)
         } else {
-            try await use(.saved(among: scenarios), savesDevicePreset: false)
+            try await use(preset(for: .saved(among: scenarios)), savesDevicePreset: false)
         }
     }
 
     /// Features ▸ Location ▸ None or a scenario, for this device only; the
     /// choice is also saved for later connections.
-    package func selectLocation(_ selection: LocationSelection) async throws {
+    package func selectLocation(_ selection: DeviceLocationSelection) async throws {
         guard canPerformCommands else { return }
-        try await use(selection)
+        try await use(preset(for: selection))
     }
 
     /// Custom Location…'s OK: saves the coordinate and selects it.
@@ -1354,42 +1297,38 @@ package final class DeviceSession {
         guard canPerformCommands else { return }
         HostPreferences.defaults.set(latitude, forKey: HostPreferences.locationLatitude)
         HostPreferences.defaults.set(longitude, forKey: HostPreferences.locationLongitude)
-        try await use(.custom, coordinate: (latitude, longitude))
+        try await use(.custom(latitude: latitude, longitude: longitude))
     }
 
     // Save before applying so failure preserves the choice for retry.
-    private func use(_ selection: LocationSelection, coordinate: (latitude: Double, longitude: Double)? = nil,
-                     savesDevicePreset: Bool = true) async throws {
+    private func use(_ preset: DeviceLocationPreset, savesDevicePreset: Bool = true) async throws {
         hasChosenLocation = true
-        model.settings.observe(location: selection)
-        selection.save()
-        let coordinate = try coordinate ?? savedCustomCoordinate(for: selection)
-        if savesDevicePreset {
-            try DeviceLocationPreset(selection: selection, coordinate: selection == .custom ? coordinate : nil).save(for: device.identity.preferenceIdentifier)
-        }
-        try await send(selection, coordinate: coordinate)
+        model.settings.observe(location: preset.selection)
+        preset.selection.save()
+        if savesDevicePreset { try preset.save(for: device.identity.preferenceIdentifier) }
+        try await send(preset)
     }
 
     /// Sends the device its current location again, whose choice is already saved; with no choice yet, restores it.
     private func reapplyLocation() async throws {
         guard hasChosenLocation, let location else { return try await restoreLocation() }
-        try await send(location, coordinate: savedCustomCoordinate(for: location))
+        try await send(preset(for: location))
     }
 
-    private func savedCustomCoordinate(for selection: LocationSelection) throws -> (latitude: Double, longitude: Double) {
-        var saved: (latitude: Double, longitude: Double)?
-        if selection == .custom {
-            saved = try DeviceLocationPreset.load(for: device.identity.preferenceIdentifier, among: locationScenarios)?.coordinate
-        }
-        return saved ?? (HostPreferences.defaults.double(forKey: HostPreferences.locationLatitude),
-                         HostPreferences.defaults.double(forKey: HostPreferences.locationLongitude))
-    }
-
-    private func send(_ selection: LocationSelection, coordinate: (latitude: Double, longitude: Double)) async throws {
+    private func preset(for selection: DeviceLocationSelection) throws -> DeviceLocationPreset {
         switch selection {
-        case .none: try await display.clearSimulatedLocation()
+        case .disabled: return .disabled
+        case .scenario(let name): return .scenario(name)
         case .custom:
-            try await display.setLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            let coordinate = try DeviceLocationPreset.customCoordinate(for: device.identity.preferenceIdentifier)
+            return .custom(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        }
+    }
+
+    private func send(_ preset: DeviceLocationPreset) async throws {
+        switch preset {
+        case .disabled: try await display.clearSimulatedLocation()
+        case .custom(let latitude, let longitude): try await display.setLocation(latitude: latitude, longitude: longitude)
         case .scenario(let name): try await display.setLocationScenario(name)
         }
     }

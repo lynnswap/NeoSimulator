@@ -931,10 +931,10 @@ extension SimulatorHostTests {
         let controller = try makeController(display)
         defer { controller.invalidate() }
         let restore = Task.immediate { try await controller.session.restoreLocation() }
-        controller.selectLocation(.none)
+        controller.selectLocation(.disabled)
         display.releaseScenarios()
         try await restore.value
-        #expect(controller.session.location == LocationSelection.none && display.appliedLocations == [.cleared])
+        #expect(controller.session.location == DeviceLocationSelection.disabled && display.appliedLocations == [.cleared])
         #expect(controller.session.locationScenarios == Self.scenarios)
 
         let ended = TestDisplay()

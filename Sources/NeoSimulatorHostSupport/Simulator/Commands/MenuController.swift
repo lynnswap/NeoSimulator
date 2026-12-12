@@ -472,7 +472,7 @@ package final class OpenSimulatorMenu: NSObject, NSMenuDelegate {
 @MainActor
 package final class LocationMenu: NSObject, DeviceKeyEquivalentMenuDelegate {
     private static let path = ["Features", "Location"]
-    private static let fixedChoices = [("None", LocationSelection.none), ("Custom Location…", .custom)]
+    private static let fixedChoices = [("None", DeviceLocationSelection.disabled), ("Custom Location…", .custom)]
     private let shortcuts: MenuShortcuts
 
     package init(shortcuts: MenuShortcuts) {
@@ -494,7 +494,7 @@ package final class LocationMenu: NSObject, DeviceKeyEquivalentMenuDelegate {
         let session = window?.session
         let choices =
             Self.fixedChoices
-            + (session?.locationScenarios ?? []).map { ($0.localizedName, .scenario($0.name)) }
+            + (session?.locationScenarios ?? []).map { ($0.displayName, .scenario($0.name)) }
         menu.autoenablesItems = false
         menu.items = choices.map { title, selection in
             let item = NSMenuItem(title: title, action: #selector(select(_:)), keyEquivalent: "")
@@ -508,7 +508,7 @@ package final class LocationMenu: NSObject, DeviceKeyEquivalentMenuDelegate {
     }
 
     @objc private func select(_ sender: NSMenuItem) {
-        guard let selection = sender.representedObject as? LocationSelection else { return }
+        guard let selection = sender.representedObject as? DeviceLocationSelection else { return }
         DeviceWindowController.keyDeviceWindow?.selectLocation(selection)
     }
 }

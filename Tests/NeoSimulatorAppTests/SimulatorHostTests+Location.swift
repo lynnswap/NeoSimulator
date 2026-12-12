@@ -34,7 +34,7 @@ extension SimulatorHostTests {
         #expect(bareSession.location == nil && bare.appliedLocations.isEmpty)
         #expect(defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[HostPreferences.locationMode] == nil)
 
-        func restore() async throws -> (LocationSelection?, [AppliedLocation]) {
+        func restore() async throws -> (DeviceLocationSelection?, [AppliedLocation]) {
             let display = TestDisplay()
             display.scenarios = Self.scenarios
             let session = try makeSession(display)
@@ -43,15 +43,15 @@ extension SimulatorHostTests {
             return (session.location, display.appliedLocations)
         }
         #expect(try await restore() == (.custom, [.coordinate(37.785834, -122.406417)]))
-        defaults.set(LocationSelection.scenarioMode, forKey: HostPreferences.locationMode)
+        defaults.set(DeviceLocationSelection.scenarioMode, forKey: HostPreferences.locationMode)
         defaults.set("Freeway Drive", forKey: HostPreferences.locationScenario)
         #expect(try await restore() == (.scenario("Freeway Drive"), [.scenario("Freeway Drive")]))
         defaults.set("Apple", forKey: HostPreferences.locationScenario)
-        #expect(try await restore() == (LocationSelection.none, [.cleared]))
-        #expect(defaults.integer(forKey: HostPreferences.locationMode) == LocationSelection.noneMode)
+        #expect(try await restore() == (DeviceLocationSelection.disabled, [.cleared]))
+        #expect(defaults.integer(forKey: HostPreferences.locationMode) == DeviceLocationSelection.noneMode)
         #expect(defaults.string(forKey: HostPreferences.locationScenario) == "Apple")
         defaults.set(5000, forKey: HostPreferences.locationMode)
-        #expect(try await restore() == (LocationSelection.none, [.cleared]))
+        #expect(try await restore() == (DeviceLocationSelection.disabled, [.cleared]))
     }
 
     @Test func connectingKeepsTheSelectedDevicesLocationInsteadOfTheAppWideDefault() async throws {
@@ -89,11 +89,15 @@ extension SimulatorHostTests {
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("dev.lynnswap.NeoSimulator.DeviceLocationChanged"),
             object: identifier, userInfo: nil, deliverImmediately: true)
-        for _ in 0..<100 where session.location != LocationSelection.none {
+        for _ in 0..<100 where session.location != DeviceLocationSelection.disabled {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(session.location == LocationSelection.none)
+        #expect(session.location == DeviceLocationSelection.disabled)
         #expect(display.appliedLocations == [.coordinate(45.5, 67.5)])
+        #expect(try await connect().appliedLocations == [.cleared])
+        defaults.set(["mode": "scenario", "scenario": "Other Runtime"], forKey: key)
+        #expect(defaults.synchronize())
+        #expect(try DeviceLocationPreset.load(for: identifier)?.selection == .scenario("Other Runtime"))
         #expect(try await connect().appliedLocations == [.cleared])
         defaults.set(["mode": "custom", "latitude": 12.5, "longitude": 34.5], forKey: key)
         #expect(defaults.synchronize())
@@ -129,15 +133,15 @@ extension SimulatorHostTests {
         #expect(items(for: controller) == ["None", "Custom Location…", "City Run ✓", "Freeway Drive"])
         #expect(display.appliedLocations == [.coordinate(37.785834, -122.406417), .scenario("City Run")])
         #expect(UserDefaults.standard.string(forKey: HostPreferences.locationScenario) == "City Run")
-        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) > LocationSelection.customMode)
+        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) > DeviceLocationSelection.customMode)
 
         let other = TestDisplay()
-        other.scenarios = [LocationScenario(name: "City Run", localizedName: "Course à pied")]
+        other.scenarios = [SimulatorLocationScenario(name: "City Run", displayName: "Course à pied")]
         let otherController = try makeController(other)
         defer { otherController.invalidate() }
         try await otherController.session.restoreLocation()
         #expect(items(for: otherController) == ["None", "Custom Location…", "Course à pied ✓"])
-        otherController.selectLocation(.none)
+        otherController.selectLocation(.disabled)
         #expect(items(for: otherController) == ["None ✓", "Custom Location…", "Course à pied"])
         #expect(items(for: controller) == ["None", "Custom Location…", "City Run ✓", "Freeway Drive"])
         #expect(other.appliedLocations == [.scenario("City Run"), .cleared])
@@ -146,7 +150,7 @@ extension SimulatorHostTests {
         display.isBooted = false
         #expect(items(for: controller) == ["None (disabled)", "Custom Location… (disabled)", "City Run ✓ (disabled)",
                                            "Freeway Drive (disabled)"])
-        controller.selectLocation(.none)
+        controller.selectLocation(.disabled)
         #expect(display.appliedLocations.count == 2)
     }
 
@@ -159,11 +163,11 @@ extension SimulatorHostTests {
         defer { controller.invalidate() }
         controller.showWindow(nil)
         let window = try #require(controller.window)
-        controller.selectLocation(.none)
+        controller.selectLocation(.disabled)
         #expect(try #require(window.attachedSheet).isVisible)
         // Simulator.app saves the choice before applying it, so choosing it again retries.
-        #expect(controller.session.location == LocationSelection.none)
-        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) == LocationSelection.noneMode)
+        #expect(controller.session.location == DeviceLocationSelection.disabled)
+        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) == DeviceLocationSelection.noneMode)
         window.endSheet(try #require(window.attachedSheet))
     }
 
@@ -227,7 +231,7 @@ extension SimulatorHostTests {
         #expect(controller.session.location == .custom && display.appliedLocations == [.coordinate(10, -20)])
         #expect(UserDefaults.standard.double(forKey: HostPreferences.locationLatitude) == 10)
         #expect(UserDefaults.standard.double(forKey: HostPreferences.locationLongitude) == -20)
-        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) == LocationSelection.customMode)
+        #expect(UserDefaults.standard.integer(forKey: HostPreferences.locationMode) == DeviceLocationSelection.customMode)
         controller.selectLocation(.custom)
         #expect(window.isVisible && window.makeFirstResponder(dialog.latitudeField))
         let editor = try #require(dialog.latitudeField.currentEditor() as? NSTextView)

@@ -53,7 +53,7 @@ To add a screen to an AppKit app, see
 - ``DeviceSettingsGroup``
 - ``DeviceAppearance``
 - ``DeviceContentSize``
-- ``DeviceLocationMode``
+- ``DeviceLocationSelection``
 - ``SimulatorLookAndFeel``
 - ``SimulatorColorFilter``
 - ``SimulatorDisplayZoomMode``

@@ -55,11 +55,9 @@ public final class DeviceSettingsState {
     public private(set) var locationAvailable = false
     /// The recorded routes that the device can simulate.
     public private(set) var locationScenarios: [SimulatorLocationScenario] = []
-    /// The device's saved desired location mode. External live changes may differ.
-    public private(set) var locationMode: DeviceLocationMode?
-    /// The ``SimulatorLocationScenario/name`` of the selected route when ``locationMode`` is
-    /// ``DeviceLocationMode/scenario``.
-    public private(set) var locationScenario: String?
+    /// The desired location, or `nil` if no choice is known. An explicit choice to stop simulation is
+    /// ``DeviceLocationSelection/disabled``. A saved route can be absent from ``locationScenarios``.
+    public private(set) var locationSelection: DeviceLocationSelection?
     /// Whether no group has answered yet.
     public private(set) var isLoading = true
 
@@ -268,24 +266,14 @@ public final class DeviceSettingsState {
         publish()
     }
 
-    package func observe(location: LocationSelection) {
-        switch location {
-        case .none:
-            confirmed.locationMode = DeviceLocationMode.none
-            confirmed.locationScenario = nil
-        case .custom:
-            confirmed.locationMode = .custom
-            confirmed.locationScenario = nil
-        case .scenario(let name):
-            confirmed.locationMode = .scenario
-            confirmed.locationScenario = name
-        }
+    package func observe(location: DeviceLocationSelection) {
+        confirmed.locationSelection = location
         publish()
     }
 
-    package func observe(locationScenarios scenarios: [LocationScenario]) {
+    package func observe(locationScenarios scenarios: [SimulatorLocationScenario]) {
         confirmed.locationAvailable = true
-        confirmed.locationScenarios = scenarios.map { SimulatorLocationScenario(name: $0.name, displayName: $0.localizedName) }
+        confirmed.locationScenarios = scenarios
         publish()
     }
 
@@ -317,8 +305,7 @@ public final class DeviceSettingsState {
         assign(\.audioOutputDevices, values.audioOutputDevices)
         assign(\.locationAvailable, values.locationAvailable)
         assign(\.locationScenarios, values.locationScenarios)
-        assign(\.locationMode, values.locationMode)
-        assign(\.locationScenario, values.locationScenario)
+        assign(\.locationSelection, values.locationSelection)
     }
 
     private func assign<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<DeviceSettingsState, Value>, _ value: Value) {

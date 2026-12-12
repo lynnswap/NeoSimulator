@@ -1681,12 +1681,10 @@ extension ManagerModelTests {
         var settings = SimulatorDeviceSettings(appearance: .light)
         let systemDefault = SimulatorAudioDevice(identifier: "systemDefault", name: "System Default")
         settings.locationAvailable = true
-        settings.locationMode = .scenario
-        settings.locationScenario = "deleted-route"
+        settings.locationSelection = .scenario("deleted-route")
         settings.locationScenarios = [SimulatorLocationScenario(name: "city-bicycle", displayName: "City Bicycle")]
         if case .locationScenario = change {
-            settings.locationMode = nil
-            settings.locationScenario = nil
+            settings.locationSelection = nil
         }
         settings.audioOutputDevice = "disconnected-speakers"
         settings.audioInputDevice = "disconnected-microphone"
@@ -1719,7 +1717,8 @@ extension ManagerModelTests {
         case .clearLocation:
             #expect(form.locationSelection == .some(.scenario("deleted-route")))
             #expect(form.unavailableLocationScenario == "deleted-route")
-            $form.locationSelection.wrappedValue = .some(.none)
+            $form.locationSelection.wrappedValue = .disabled
+            #expect(form.locationSelection == .disabled)
             #expect(form.unavailableLocationScenario == nil)
         case .locationScenario(let name):
             #expect(form.locationSelection == nil)
