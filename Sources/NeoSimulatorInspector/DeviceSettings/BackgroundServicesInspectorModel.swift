@@ -53,7 +53,7 @@ final class BackgroundServicesInspectorModel: BackgroundServiceEditing {
         guard selection.count == 1, let device = selection.device else { return .noSelection }
         guard case .simulator(let simulator) = device.inventory else { return .unsupportedDevice }
         guard simulator.isAvailable else { return .simulator(.unavailableRuntime) }
-        guard simulator.state == "Booted" else { return .simulator(.stopped) }
+        guard simulator.state == .booted else { return .simulator(.stopped) }
         // A failed read keeps what was read before, which `issue` says may be out of date.
         if device.backgroundServices.services != nil { return .simulator(.services) }
         if let issue { return .simulator(.failure(issue)) }

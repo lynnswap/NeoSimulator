@@ -444,18 +444,9 @@ package final class OpenSimulatorMenu: NSObject, NSMenuDelegate {
 
     package func menuNeedsUpdate(_ menu: NSMenu) {
         guard let application else { return }
-        menu.items = Self.items(for: application.availableSimulatorDevices(),
-                                hasWindow: application.hasVisibleWindow(forDevice:),
-                                action: #selector(select(_:)), target: self)
-    }
-
-    /// Groups by runtime in catalog order; Option shows descriptive device names.
-    package static func items(for devices: [AvailableDevice], hasWindow: (SimulatorDeviceIdentifier) -> Bool,
-                      action: Selector, target: AnyObject?) -> [NSMenuItem] {
-        SimulatorDeviceMenu.items(for: devices.map {
-            SimulatorMenuDevice(identifier: $0.identity, name: $0.name, descriptiveName: $0.descriptiveName,
-                                runtimeIdentifier: $0.runtimeIdentifier, runtimeName: $0.runtimeName, state: $0.state)
-        }, hasWindow: hasWindow, action: action, target: target)
+        menu.items = SimulatorDeviceMenu.items(for: application.availableSimulatorDevices(),
+                                               hasWindow: application.hasVisibleWindow(forDevice:),
+                                               action: #selector(select(_:)), target: self)
     }
 
     @objc private func select(_ sender: NSMenuItem) {

@@ -237,7 +237,6 @@ package final class CoreSimulatorInterface: @unchecked Sendable {
 
 private struct InventoryMessages: @unchecked Sendable {
     let available: NativeObjCMethod<Bool>
-    let state: NativeObjCMethod<String?>
     let lastUsedAt: NativeObjCMethod<NSDate?>
     let productFamily: NativeObjCMethod<String?>
     let modelIdentifier: NativeObjCMethod<String?>
@@ -249,7 +248,6 @@ private struct InventoryMessages: @unchecked Sendable {
     @MainActor
     init(runtime: ABIRuntime, device: AnyClass, deviceType: AnyClass, pair: AnyClass) async throws {
         available = try await runtime.resolve(.objc(.method("available", as: (() -> Bool).self)), on: device)
-        state = try await runtime.resolve(.objc(.method("stateString", as: (() -> String?).self)), on: device)
         lastUsedAt = try await runtime.resolve(.objc(.method("lastUsedAt", as: (() -> NSDate?).self)), on: device)
         productFamily = try await runtime.resolve(.objc(.method("productFamily", as: (() -> String?).self)), on: deviceType)
         modelIdentifier = try await runtime.resolve(.objc(.method("modelIdentifier", as: (() -> String?).self)), on: deviceType)
@@ -691,7 +689,7 @@ package struct SimulatorInventorySnapshot: Sendable {
         package let runtimeIdentifier: String
         package let runtimeName: String
         package let productFamily: String
-        package let state: String
+        package let state: UInt
         package let modelIdentifier: String?
         package let deviceTypeIdentifier: String?
         package let isAvailable: Bool
@@ -936,9 +934,6 @@ package final class SimulatorDevice {
         try await waitForStartup(on: bridge)
         return bridge
     }
-
-    /// SimDeviceState as the set last reported it; 3 means booted and 0 that the set no longer lists the device.
-    package var state: UInt { record.state }
 
     /// Identifies a boot, as the set last reported it; nil if the device has none.
     package var lastBootDate: Date? { record.lastBootDate }
@@ -1522,7 +1517,7 @@ private final class NativeDeviceSet: @unchecked Sendable {
                 runtimeIdentifier: runtimeID,
                 runtimeName: runtime.flatMap { try unsafe interface.runtimeName.unsafeInvoke(on: $0) } ?? runtimeID,
                 productFamily: type.flatMap { try unsafe messages.productFamily.unsafeInvoke(on: $0) } ?? "",
-                state: unsafe messages.state.unsafeInvoke(on: object) ?? "Unknown",
+                state: unsafe interface.guest.state.unsafeInvoke(on: object),
                 modelIdentifier: type.flatMap { try unsafe messages.modelIdentifier.unsafeInvoke(on: $0) },
                 deviceTypeIdentifier: type.flatMap { try unsafe interface.deviceTypeIdentifier.unsafeInvoke(on: $0) },
                 // SimDevice.available already validates its runtime, including the required files.

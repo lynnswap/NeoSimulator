@@ -112,7 +112,7 @@ package final class SimulatorScreenHost {
 
     package func presentation(for identifier: SimulatorDeviceIdentifier) -> (any DevicePresentation)? { sessions[identifier] }
     package func hasUnfinishedCleanup(for identifier: SimulatorDeviceIdentifier) -> Bool {
-        disconnectedSessions.contains { $0.device.identity == identifier }
+        disconnectedSessions.contains { $0.device.id == identifier }
             || (sessions[identifier] == nil && externalDisplayQueues[identifier] != nil)
     }
     package func adopt(_ identifier: SimulatorDeviceIdentifier) { ownedDeviceIdentifiers.insert(identifier) }
@@ -142,7 +142,7 @@ package final class SimulatorScreenHost {
             let devices = try await readDevices()
             guard !stopped else { return }
             if !attachingBootedDevices {
-                suppressed.formUnion(devices.filter { $0.state == 3 }.map(\.identity))
+                suppressed.formUnion(devices.filter { $0.simulatorState == .booted }.map(\.identity))
             }
             // Until here a rescan could attach a device that this start leaves alone.
             isStarted = true
@@ -158,7 +158,7 @@ package final class SimulatorScreenHost {
     package func releaseDevice(_ identifier: SimulatorDeviceIdentifier) async throws {
         var holdsDevice = ownedDeviceIdentifiers.contains(identifier) || sessions[identifier] != nil
             || connections[identifier] != nil || closingShutdowns[identifier] != nil
-            || disconnectedSessions.contains(where: { $0.device.identity == identifier })
+            || disconnectedSessions.contains(where: { $0.device.id == identifier })
         if !holdsDevice, externalDisplayQueues[identifier] != nil {
             holdsDevice = await isRunning(identifier.identifier, deviceSetPath: identifier.deviceSetPath)
         }
@@ -224,15 +224,15 @@ package final class SimulatorScreenHost {
     }
 
     /// What the shown device sets last reported. This waits for nothing, also while a set's call is held.
-    package func availableSimulatorDevices() -> [AvailableDevice] {
+    package func availableSimulatorDevices() -> [SimulatorDeviceSnapshot] {
         var devices = deviceSet.devices
         if showsTestingDevices, let testingSet { devices += testingSet.devices }
-        return devices.filter(Self.isSupported).map(Self.describe)
+        return devices.filter(Self.isSupported).map(SimulatorDeviceSnapshot.init)
     }
 
     /// What the shown device sets report now.
-    package func readAvailableDevices() async throws -> [AvailableDevice] {
-        try await readDevices().map(Self.describe)
+    package func readAvailableDevices() async throws -> [SimulatorDeviceSnapshot] {
+        try await readDevices().map(SimulatorDeviceSnapshot.init)
     }
 
     package func hasVisibleWindow(forDevice identifier: SimulatorDeviceIdentifier) -> Bool {
@@ -240,7 +240,7 @@ package final class SimulatorScreenHost {
     }
 
     private static func isSupported(_ device: SimulatorDeviceRecord) -> Bool {
-        DeviceCapabilities.Family(rawValue: device.productFamily) != nil
+        device.family != .unknown
     }
 
     /// Reads supported product families from the shown device sets. A testing set that cannot be read keeps what it last
@@ -263,7 +263,7 @@ package final class SimulatorScreenHost {
 
     /// Reads a device from its own set, so that opening it depends on no other set. A testing device hidden meanwhile is
     /// not there to open.
-    private func readDevice(_ identifier: SimulatorDeviceIdentifier) async throws -> SimulatorDeviceRecord? {
+    package func readDevice(_ identifier: SimulatorDeviceIdentifier) async throws -> SimulatorDeviceRecord? {
         var isShown: Bool { identifier.deviceSetPath == nil || showsTestingDevices }
         guard isShown else { return nil }
         let set = identifier.deviceSetPath == nil ? deviceSet : testingSet
@@ -297,7 +297,7 @@ package final class SimulatorScreenHost {
     }
 
     private func waitForOpeningState(_ identifier: SimulatorDeviceIdentifier, deadline: ContinuousClock.Instant) async throws -> SimulatorDeviceRecord? {
-        try await waitForDevice(identifier, until: { $0.state != 2 }, deadline: deadline, cancelsOnRelease: true)
+        try await waitForDevice(identifier, until: { $0.simulatorState != .booting }, deadline: deadline, cancelsOnRelease: true)
     }
 
     private func cancelStateWaits(for identifier: SimulatorDeviceIdentifier? = nil, openingsOnly: Bool = false) {
@@ -448,13 +448,6 @@ package final class SimulatorScreenHost {
         }
     }
 
-    private static func describe(_ device: SimulatorDeviceRecord) -> AvailableDevice {
-        AvailableDevice(identifier: device.identifier, name: device.name, descriptiveName: device.descriptiveName,
-                        runtimeIdentifier: device.runtimeIdentifier, runtimeName: device.runtimeName,
-                        productFamily: device.productFamily, deviceTypeName: device.deviceTypeName,
-                        state: device.state, deviceSetPath: device.deviceSetPath, lastBootDate: device.lastBootDate)
-    }
-
     package func didSelectDevice(_ identifier: SimulatorDeviceIdentifier) {
         sessions[identifier]?.session.updatePasteboardSync()
     }
@@ -519,9 +512,9 @@ package final class SimulatorScreenHost {
         defer { presentationRestarts.remove(identifier) }
         let deadline = ContinuousClock.now + .seconds(120)
         do {
-            let state = try await waitForOpeningState(identifier, deadline: deadline)?.state
+            let state = try await waitForOpeningState(identifier, deadline: deadline)?.simulatorState
             guard !stopped, !isTerminating else { throw CancellationError() }
-            guard state == 3 else {
+            guard state == .booted else {
                 throw SimulatorError.operation("The simulator is not running, so its display could not reconnect.")
             }
         } catch {
@@ -552,7 +545,7 @@ package final class SimulatorScreenHost {
             throw SimulatorError.operation("The selected simulator is no longer available")
         }
         guard !stopped, !isTerminating else { throw CancellationError() }
-        guard bootIfNeeded || device.state == 3 else {
+        guard bootIfNeeded || device.simulatorState == .booted else {
             throw SimulatorError.operation("The simulator is no longer running, so its display was not attached.")
         }
         ownedDeviceIdentifiers.insert(identifier)
@@ -560,7 +553,7 @@ package final class SimulatorScreenHost {
         suppressed.remove(identifier)
         connectionFailures.removeValue(forKey: identifier)
         // Attach an already booting device when it finishes; avoid a second boot.
-        if bootIfNeeded, device.state != 2, device.state != 3, bootOperations[identifier] == nil {
+        if bootIfNeeded, device.simulatorState != .booting, device.simulatorState != .booted, bootOperations[identifier] == nil {
             let tools = try DeviceTools(identifier: identifier.identifier, xcodeURL: runtime.xcodeURL,
                                         deviceSetPath: device.deviceSetPath)
             bootOperations[identifier] = tools
@@ -574,7 +567,7 @@ package final class SimulatorScreenHost {
             let device = try await waitForOpeningState(identifier, deadline: deadline)
             guard !stopped, !isTerminating, ownedDeviceIdentifiers.contains(identifier),
                   !suppressed.contains(identifier), !releasingDevices.contains(identifier) else { throw CancellationError() }
-            guard device?.state == 3 else {
+            guard device?.simulatorState == .booted else {
                 throw SimulatorError.operation("The simulator did not finish starting.")
             }
             return
@@ -584,7 +577,7 @@ package final class SimulatorScreenHost {
             guard !stopped, !isTerminating, !releasingDevices.contains(identifier),
                   !(isManaged || isInProcess) || ownedDeviceIdentifiers.contains(identifier) else { throw CancellationError() }
             if !bootIfNeeded {
-                guard try await readDevice(identifier)?.state == 3 else {
+                guard try await readDevice(identifier)?.simulatorState == .booted else {
                     throw SimulatorError.operation("The simulator is no longer running, so its display was not attached.")
                 }
             }
@@ -650,7 +643,7 @@ package final class SimulatorScreenHost {
         let devices = try await readDevices()
         guard !stopped, !isTerminating else { return }
         try conflicts.check()
-        let booted = devices.filter { $0.state == 3 && (!(isManaged || isInProcess) || ownedDeviceIdentifiers.contains($0.identity)) }
+        let booted = devices.filter { $0.simulatorState == .booted && (!(isManaged || isInProcess) || ownedDeviceIdentifiers.contains($0.identity)) }
         let identifiers = Set(booted.map(\.identity))
         let hadDeviceWindows = !sessions.isEmpty
         for identifier in sessions.keys where !identifiers.contains(identifier) && restarting[identifier] == nil
@@ -663,7 +656,7 @@ package final class SimulatorScreenHost {
         }
         // An accepted open still owns a booting guest even if display connection fails.
         // Only the catalog's stopped/missing devices without an in-flight operation release ownership.
-        let running = Set(devices.filter { $0.state != 1 }.map(\.identity))
+        let running = Set(devices.filter { $0.simulatorState != .shutDown }.map(\.identity))
         ownedDeviceIdentifiers.formIntersection(running.union(pendingDeviceIdentifiers).union(pendingBeforeReading))
         // A restart's boot is not a new boot, so a window closed during the
         // restart stays closed.
@@ -726,14 +719,13 @@ package final class SimulatorScreenHost {
             try conflicts.check()
         })
         try Task.checkCancellation()
-        let available = Self.describe(device.record)
+        let snapshot = SimulatorDeviceSnapshot(device.record)
         let session = DeviceSession(
-            device: available, capabilities: connected.capabilities,
+            device: snapshot, capabilities: connected.capabilities,
             display: connected.display,
             tools: try DeviceTools(identifier: identifier.identifier, xcodeURL: runtime.xcodeURL,
                                    deviceSetPath: device.deviceSetPath, lookUp: device.lookUp),
-            model: deviceRegistry.presentedModel(of: available, lastBootDate: device.lastBootDate,
-                                                 ownerXcodeURL: runtime.xcodeURL, channel: device.channel),
+            model: deviceRegistry.presentedModel(of: snapshot, ownerXcodeURL: runtime.xcodeURL, channel: device.channel),
             recordings: recordings, openLog: { [presenter] in try await presenter.openLog($0) },
             hostKeyboardLanguage: { [presenter] in presenter.hostKeyboardLanguage() },
             pasteboardSync: pasteboardSync, optionalServices: connected.optionalServices,
@@ -759,7 +751,7 @@ package final class SimulatorScreenHost {
     private func presentationEvents() -> DevicePresentationEvents {
         var onShutDown: (@MainActor (any DevicePresentation) -> Void)?
         if isInProcess {
-            onShutDown = { [weak self] presentation in self?.onShutDown?(presentation.session.device.identity) }
+            onShutDown = { [weak self] presentation in self?.onShutDown?(presentation.session.device.id) }
         }
         return DevicePresentationEvents(
             reportDetachedCapture: { [weak self] error in
@@ -769,7 +761,7 @@ package final class SimulatorScreenHost {
                 self?.presentationClosed(presentation, choice: choice)
             }, onRestart: { [weak self] presentation, erasing in
                 guard let self else { return }
-                if self.isInProcess { self.onRestart?(presentation.session.device.identity, erasing) }
+                if self.isInProcess { self.onRestart?(presentation.session.device.id, erasing) }
                 else { self.restartDevice(presentation, erasing: erasing) }
             }, onShutDown: onShutDown)
     }
@@ -838,7 +830,7 @@ package final class SimulatorScreenHost {
     /// Closes the device unless this close or DetachOnWindowClose requests keeping it booted.
     private func presentationClosed(_ presentation: any DevicePresentation, choice: DeviceLifetimeChoice?) {
         let session = presentation.session
-        let identifier = session.device.identity
+        let identifier = session.device.id
         sessions.removeValue(forKey: identifier)
         awaitingReconnect.removeValue(forKey: identifier)
         presentationRestarts.remove(identifier)
@@ -866,7 +858,7 @@ package final class SimulatorScreenHost {
     /// Shuts down a device whose window closed once its native input's removal ends and its recording is saved,
     /// abandoning a restart in progress.
     private func shutDownClosedDevice(_ session: DeviceSession, after removal: Task<Void, any Error>) {
-        let identifier = session.device.identity
+        let identifier = session.device.id
         // The restart stays tracked until it unwinds, so opening waits for it.
         let restart = restarting[identifier]
         restart?.cancel()
@@ -925,7 +917,7 @@ package final class SimulatorScreenHost {
     private func wasLastRunning(_ identifier: String, deviceSetPath: String?) -> Bool {
         let set = deviceSetPath == nil ? deviceSet : testingSet
         guard let device = set?.devices.first(where: { $0.identifier == identifier }) else { return false }
-        return device.state != 1 && device.state != 4
+        return device.simulatorState != .shutDown && device.simulatorState != .shuttingDown
     }
 
     /// Waits up to TerminationTimeout for every external-display queue, including closed windows.
@@ -953,7 +945,7 @@ package final class SimulatorScreenHost {
     private func finishDisconnectedInput(of identifier: SimulatorDeviceIdentifier? = nil) async -> [String] {
         var failures: [String] = []
         let deadline = ContinuousClock.now + HostPreferences.terminationLimit
-        for session in disconnectedSessions where identifier == nil || session.device.identity == identifier {
+        for session in disconnectedSessions where identifier == nil || session.device.id == identifier {
             let finishing = Task { try await finishInput(of: session) }
             // A quit does not wait on a device that stopped answering, which a retry could not get past either.
             if isTerminating, await !finishing.ends(before: deadline) {
@@ -1034,7 +1026,7 @@ package final class SimulatorScreenHost {
     /// Disconnects, shuts down, optionally erases, boots, and reconnects the existing window.
     package func restartDevice(_ controller: any DevicePresentation, erasing: Bool,
                                completion: ((Error?) -> Void)? = nil) {
-        let identifier = controller.session.device.identity
+        let identifier = controller.session.device.id
         guard !stopped, sessions[identifier] === controller, restarting[identifier] == nil,
               bootOperations[identifier] == nil else {
             completion?(SimulatorError.operation("This simulator already has a device operation in progress."))

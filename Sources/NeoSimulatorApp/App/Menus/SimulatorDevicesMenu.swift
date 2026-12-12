@@ -19,19 +19,8 @@ final class SimulatorDevicesMenu: NSMenu, NSMenuDelegate {
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.items = SimulatorDeviceMenu.items(for: model.devices.map { device in
-            let state: UInt = switch device.state {
-            case "Booted": 3
-            case "Booting": 2
-            case "Shutdown": 1
-            case "Shutting Down": 4
-            default: 0
-            }
-            return SimulatorMenuDevice(identifier: device.inventoryID, name: device.name,
-                descriptiveName: device.descriptiveName, runtimeIdentifier: device.runtimeIdentifier,
-                runtimeName: device.runtimeName, state: state)
-            }, hasWindow: hasWindow,
-           action: #selector(openDevice(_:)), target: self)
+        menu.items = SimulatorDeviceMenu.items(for: model.devices, hasWindow: hasWindow,
+                                               action: #selector(openDevice(_:)), target: self)
         if menu.items.isEmpty {
             let item = NSMenuItem(title: model.isBusy ? model.activity : "No Simulators", action: nil, keyEquivalent: "")
             item.isEnabled = false

@@ -409,8 +409,8 @@ struct XcodeConnectionsTests {
         #expect(routed == [normal, clone])
         #expect(tracker.xcodeURL(forDevice: normal.deviceID) == normal.xcodeURL)
         #expect(tracker.xcodeURL(forDevice: clone.deviceID) == clone.xcodeURL)
-        let normalDevice = SimulatorHostDevice(identifier: "A", name: "Normal", descriptiveName: "Normal", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
-        let cloneDevice = SimulatorHostDevice(identifier: "A", name: "Clone", descriptiveName: "Clone", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: path)
+        let normalDevice = SimulatorHostDevice(identifier: "A", name: "Normal", descriptiveName: "Normal", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)
+        let cloneDevice = SimulatorHostDevice(identifier: "A", name: "Clone", descriptiveName: "Clone", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted, deviceSetPath: path)
         let registrations = [normal, clone].enumerated().map { index, connection in
             RendererRegistration(processIdentifier: Int32(index + 1), applicationPath: "/Renderer.app", xcodePath: connection.xcodeURL.path,
                                  sessionIdentifier: "session\(index)", deviceIdentifiers: [connection.deviceID])
@@ -443,7 +443,7 @@ struct XcodeConnectionsTests {
             commands.withLock { $0.append(["guest", "\(change)"]) }
         }, audioDevices: { Issue.record("Unsupported custom-set audio must not be queried"); return ([], []) })
         let device = InventoryDevice.simulator(SimulatorHostDevice(identifier: "same-udid", name: "Clone", descriptiveName: "Clone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: "/custom/XCTestDevices"))
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted, deviceSetPath: "/custom/XCTestDevices"))
         let (settings, issues, _) = await backend.merged(of: device)
         #expect(settings.appearance == .light && settings.contentSize == .medium && settings.increaseContrast == false)
         #expect(settings.reduceMotion == true && settings.audioOutputDevice == nil && issues.isEmpty)
@@ -710,20 +710,20 @@ struct XcodeConnectionsTests {
 
     @Test func catalogChangesRefreshTheInventoryExceptForStepsOfAChange() {
         let tracker = SimulatorCatalogTracker()
-        func device(_ identifier: String, _ state: String, name: String = "iPhone") -> SimulatorHostDevice {
+        func device(_ identifier: String, _ state: SimulatorDeviceState, name: String = "iPhone") -> SimulatorHostDevice {
             .init(identifier: identifier, name: name, descriptiveName: name, runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: state)
         }
-        let original = device("A", "Booted")
+        let original = device("A", .booted)
         #expect(tracker.observe([original, original]))
         #expect(!tracker.observe([original]))
-        #expect(tracker.observe([device("A", "Shutdown")]))
-        #expect(tracker.observe([device("A", "Shutdown", name: "Renamed")]))
-        #expect(tracker.observe([device("A", "Shutdown", name: "Renamed"), device("B", "Shutdown")]))
+        #expect(tracker.observe([device("A", .shutDown)]))
+        #expect(tracker.observe([device("A", .shutDown, name: "Renamed")]))
+        #expect(tracker.observe([device("A", .shutDown, name: "Renamed"), device("B", .shutDown)]))
         #expect(tracker.observe([]))
         #expect(tracker.observe([original]))
         // A restart's stop is a step of that change, so the device keeps its earlier state until the change ends.
-        #expect(!tracker.observe([device("A", "Shutdown")], changing: [original.inventoryID]))
-        #expect(tracker.observe([device("A", "Shutdown")]))
+        #expect(!tracker.observe([device("A", .shutDown)], changing: [original.inventoryID]))
+        #expect(tracker.observe([device("A", .shutDown)]))
     }
 
     @Test func disablingTestingDevicesDiscardsPendingCloneConnections() async throws {
@@ -951,7 +951,7 @@ struct SimulatorSettingsBackendTests {
     private func envelope(_ value: String) -> Data { Data(("{\"result\":" + value + "}").utf8) }
     private func simulator(_ identifier: String, deviceSetPath: String? = nil) -> InventoryDevice {
         .simulator(SimulatorHostDevice(identifier: identifier, name: "Fixture", descriptiveName: "Fixture",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: deviceSetPath))
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted, deviceSetPath: deviceSetPath))
     }
 
     private func remote(_ reality: String, features: [String], connection: String = "connected") throws -> InventoryDevice {
@@ -1336,7 +1336,7 @@ struct SimulatorSettingsBackendTests {
         #expect(await backend.merged(of: unavailable).settings.appearance == nil)
         await #expect(throws: DeviceDomainError.self) { try await backend.set(.appearance(.dark), device: unavailable) }
         let watch = InventoryDevice.simulator(SimulatorHostDevice(identifier: "watch", name: "Watch", descriptiveName: "Watch",
-            runtimeIdentifier: "watchOS", runtimeName: "watchOS", productFamily: "Apple Watch", state: "Booted"))
+            runtimeIdentifier: "watchOS", runtimeName: "watchOS", productFamily: "Apple Watch", state: .booted))
         let watchValues = await backend.merged([.boldText], of: watch, over: SimulatorDeviceSettings(boldText: true))
         #expect(watchValues.unsupported == [.boldText])
         await #expect(throws: DeviceDomainError.self) { try await backend.set(.boldText(true), device: watch) }

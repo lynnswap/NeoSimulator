@@ -27,7 +27,7 @@ import Testing
 
     @Test func simulatorReportsAreUnsupportedWithoutRunningACommand() async throws {
         let calls = ReportCalls { _ in Self.output(Self.files) }
-        let simulator = SimulatorHostDevice(identifier: "simulator", name: "Simulator", descriptiveName: "Simulator", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
+        let simulator = SimulatorHostDevice(identifier: "simulator", name: "Simulator", descriptiveName: "Simulator", runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)
         let inspector = DeviceInspector(device: .simulator(simulator), simulatorXcodeURL: URL(fileURLWithPath: "/fixture/Xcode.app"), transport: .init(run: { try await calls.run($0) }))
         #expect(inspector.device.inspectionSupport(of: .reports) == .unsupported && !inspector.device.canDownloadReports)
         do { _ = try await inspector.reports(); Issue.record("Simulator reports returned an empty success") }

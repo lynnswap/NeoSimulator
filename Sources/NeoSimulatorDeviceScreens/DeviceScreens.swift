@@ -70,7 +70,7 @@ package final class DeviceScreens {
             MainActor.assumeIsolated {
                 guard let self, let identifier else { return }
                 do {
-                    try self.simulatorControllers.first { $0.session.device.identity == identifier }?
+                    try self.simulatorControllers.first { $0.session.device.id == identifier }?
                         .session.refreshLocationSelection()
                 } catch { self.onError?(error) }
             }
@@ -138,7 +138,7 @@ package final class DeviceScreens {
         if let compact = compactEntries[identifier] {
             switch compact.controller {
             case .simulator(let controller):
-                let device = controller.session.device.identity
+                let device = controller.session.device.id
                 for context in contexts.values where context.screen(for: device)?.controller === controller {
                     try await context.context.releaseSession(device)
                 }
@@ -270,7 +270,7 @@ package final class DeviceScreens {
 
     /// The session of the simulator with a UDID, if its screen is open here.
     package func simulatorSession(withUDID udid: String) -> DeviceSession? {
-        simulatorControllers.map(\.session).first { $0.device.identifier.caseInsensitiveCompare(udid) == .orderedSame }
+        simulatorControllers.map(\.session).first { $0.device.id.identifier.caseInsensitiveCompare(udid) == .orderedSame }
     }
 
     private var simulatorControllers: [DeviceWindowController] {
@@ -382,7 +382,7 @@ package final class DeviceScreens {
                 context: created,
                 allowsDeviceHub: allowsDeviceHub,
                 makeWindow: { [weak self] device in
-                    compact ? self?.connectingCompactWindows[device.identity.inventoryID]?.takeWindow() : nil
+                    compact ? self?.connectingCompactWindows[device.id.inventoryID]?.takeWindow() : nil
                 })
         }
         catch {
@@ -436,7 +436,7 @@ package final class DeviceScreens {
                 for screens in presentations {
                 switch action {
                 case .restart, .erase:
-                    if simulator.state == "Booted" {
+                    if simulator.state == .booted {
                         try await screens.context.prepareForManagedRestart(identifier)
                     } else {
                         try await screens.screen(for: identifier)?.close()
@@ -538,7 +538,7 @@ package final class DeviceScreens {
             let compact: DeviceScreen
             switch main.controller {
             case .simulator(let controller):
-                let device = controller.session.device.identity
+                let device = controller.session.device.id
                 guard
                     let key = contexts.first(where: {
                         !$0.key.compact && $0.value.screen(for: device)?.controller === controller

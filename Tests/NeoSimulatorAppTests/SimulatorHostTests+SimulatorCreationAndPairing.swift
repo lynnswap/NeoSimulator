@@ -142,8 +142,7 @@ extension SimulatorHostTests {
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: []))
         model.registry.stopReading()
         let screens = DeviceScreens(model: model)
-        let identifier = DeviceInventoryID.simulator(udid: controller.session.device.identifier,
-                                                     deviceSetPath: controller.session.device.deviceSetPath)
+        let identifier = DeviceInventoryID.simulator(controller.session.device.id)
         let screen = screens.attach(controller, as: identifier)
         let controls = screen.canvasControls
         controls.update(supports: { ["home", "capture", "record"].contains($0) },

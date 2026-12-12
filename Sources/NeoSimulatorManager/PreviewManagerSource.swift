@@ -24,7 +24,7 @@
                 SimulatorHostDevice(
                     identifier: "preview-iphone", name: "iPhone 18 Pro",
                     descriptiveName: "iPhone 18 Pro", runtimeIdentifier: "preview-runtime", runtimeName: "iOS 27.2",
-                    productFamily: "iPhone", state: stopped ? "Shutdown" : "Booted"))
+                    productFamily: "iPhone", state: stopped ? .shutDown : .booted))
         }
 
         package func inventory(_ source: DeviceInventorySource) -> DeviceInventorySnapshot {

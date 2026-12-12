@@ -114,7 +114,7 @@ package final class HostApplication: NSObject, NSApplicationDelegate, DeviceBrow
         }
     }
 
-    package func availableSimulatorDevices() -> [AvailableDevice] { engine.availableSimulatorDevices() }
+    package func availableSimulatorDevices() -> [SimulatorDeviceSnapshot] { engine.availableSimulatorDevices() }
     package func reloadSimulatorDevices() async throws { _ = try await engine.readAvailableDevices() }
     package func hasVisibleWindow(forDevice identifier: SimulatorDeviceIdentifier) -> Bool {
         engine.hasVisibleWindow(forDevice: identifier)

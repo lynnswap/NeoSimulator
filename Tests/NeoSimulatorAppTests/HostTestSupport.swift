@@ -1120,12 +1120,12 @@ final class TestPasteboardTransport: PasteboardTransport {
 
 @MainActor
 final class TestCatalog: DeviceBrowserSource {
-    var devices = [availableDevice("phone", "Phone", runtime: "iOS 27", state: 1)]
+    var devices = [availableDevice("phone", "Phone", runtime: "iOS 27", state: .shutDown)]
     var opened: [SimulatorDeviceIdentifier] = []
     var failure: Error?
     var reloadFailure: Error?
-    var reloadedDevices: [AvailableDevice]?
-    func availableSimulatorDevices() -> [AvailableDevice] { devices }
+    var reloadedDevices: [SimulatorDeviceSnapshot]?
+    func availableSimulatorDevices() -> [SimulatorDeviceSnapshot] { devices }
     func reloadSimulatorDevices() async throws {
         if let reloadFailure { throw reloadFailure }
         if let reloadedDevices { devices = reloadedDevices }
@@ -1135,16 +1135,17 @@ final class TestCatalog: DeviceBrowserSource {
         opened.append(identifier)
         devices = devices.map {
             var device = $0
-            if device.identity == identifier { device.state = 3 }
+            if device.id == identifier { device.state = .booted }
             return device
         }
     }
 }
 
-func availableDevice(_ identifier: String, _ name: String, runtime: String, state: UInt, deviceSetPath: String? = nil) -> AvailableDevice {
-    AvailableDevice(identifier: identifier, name: name, descriptiveName: "\(runtime) - \(name)",
-                    runtimeIdentifier: "runtime \(runtime)", runtimeName: runtime,
-                    productFamily: name.hasPrefix("iPad") ? 2 : 1, deviceTypeName: name, state: state, deviceSetPath: deviceSetPath)
+func availableDevice(_ identifier: String, _ name: String, runtime: String, state: SimulatorDeviceState,
+                     deviceSetPath: String? = nil) -> SimulatorDeviceSnapshot {
+    SimulatorDeviceSnapshot(id: SimulatorDeviceIdentifier(identifier, deviceSetPath: deviceSetPath),
+                            name: name, descriptiveName: "\(runtime) - \(name)", runtimeIdentifier: "runtime \(runtime)",
+                            runtimeName: runtime, family: name.hasPrefix("iPad") ? .iPad : .iPhone, modelName: name, state: state)
 }
 
 // The fixture adds no mutable state to NSRunningApplication's Sendable contract.

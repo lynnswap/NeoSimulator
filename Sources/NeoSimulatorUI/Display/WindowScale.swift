@@ -66,7 +66,7 @@ package enum WindowScale {
 
     /// Simulator.app minimum scales: 0.4 iPhone, 0.25 iPad, 0.6 watch;
     /// other displays must fit within 240×240 points at minimum.
-    package static func minimum(family: DeviceCapabilities.Family?, displayClass: UInt16?,
+    package static func minimum(family: SimulatorDeviceFamily, displayClass: UInt16?,
                         fitting240 fitting: @autoclosure () -> CGFloat) -> CGFloat {
         switch family {
         case .iPhone where displayClass == 0: 0.4

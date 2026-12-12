@@ -398,7 +398,7 @@ package final class SimulatorScreenRouter {
     }
 
     private static func capabilities(of device: SimulatorDevice, features: Set<String>) -> DeviceCapabilities {
-        DeviceCapabilities(family: DeviceCapabilities.Family(rawValue: device.productFamily),
+        DeviceCapabilities(family: device.record.family,
                            runtimeVersion: device.runtimeVersion,
                            supportsFeature: { features.contains($0) },
                            controlsOrientation: device.deviceSetPath == nil,

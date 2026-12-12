@@ -198,7 +198,7 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
         self.makeExternalDisplayWindow = makeExternalDisplayWindow
         self.applicationIsActive = applicationIsActive
         // Read geometry once per connection for the current screen arrangement.
-        let saved = preferences.windowGeometry(forDevice: session.device.identity.preferenceIdentifier, screens: Self.screenFrames)
+        let saved = preferences.windowGeometry(forDevice: session.device.id.preferenceIdentifier, screens: Self.screenFrames)
         savedCenter = saved.center
         savedScale = saved.scale
         self.onClose = onClose
@@ -1048,7 +1048,7 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
         // changes, so that the device window cannot hide it.
         customLocation.window?.level = window?.level ?? .normal
         do {
-            let coordinate = try DeviceLocationPreset.customCoordinate(for: session.device.identity.preferenceIdentifier)
+            let coordinate = try DeviceLocationPreset.customCoordinate(for: session.device.id.preferenceIdentifier)
             customLocation.show(latitude: coordinate.latitude, longitude: coordinate.longitude)
         } catch { present(error) }
     }
@@ -1664,7 +1664,7 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
 
     package func focusInput() {
         guard session.canPerformCommands, presentationWindow != nil else { return }
-        if !keyboard.focus() { hostLog("Could not focus simulator input for \(session.device.id)") }
+        if !keyboard.focus() { hostLog("Could not focus simulator input for \(session.device.id.identifier)") }
     }
 
     package func present(_ error: Error) {
@@ -1775,7 +1775,7 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
         savedScale = WindowScale.usable(display.renderScale)
         preferences.setWindowGeometry(center: NSPoint(x: window.frame.midX, y: window.frame.midY),
                                       scale: savedScale,
-                                      forDevice: session.device.identity.preferenceIdentifier, screens: Self.screenFrames)
+                                      forDevice: session.device.id.preferenceIdentifier, screens: Self.screenFrames)
     }
     private func disconnect() {
         endCanvasResize()

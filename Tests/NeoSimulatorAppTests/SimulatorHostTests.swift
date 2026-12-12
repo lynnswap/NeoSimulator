@@ -158,7 +158,7 @@ struct SimulatorHostTests {
 
     /// Connects the external display after the screen adapter reports it.
     func makeExternalDisplayController(_ screen: TestExternalScreen? = TestExternalScreen(),
-                                               family: DeviceCapabilities.Family = .iPhone,
+                                               family: SimulatorDeviceFamily = .iPhone,
                                                features: Set<String> = Self.externalDisplayFeatures,
                                                device: String = "test-device",
                                                preferences: MemoryPreferences = MemoryPreferences(),
@@ -315,7 +315,7 @@ struct SimulatorHostTests {
             })
     }
 
-    func inputPlan(_ family: DeviceCapabilities.Family, _ features: Set<String>, plugin: Bool = false,
+    func inputPlan(_ family: SimulatorDeviceFamily, _ features: Set<String>, plugin: Bool = false,
                            deviceType: String = "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
                            defaultSet: Bool = true, runtimeVersion: UInt32 = 0x1B_00_00) -> NativeInputPlan {
         NativeInputPlan(capabilities: DeviceCapabilities(family: family, runtimeVersion: runtimeVersion,
@@ -430,7 +430,7 @@ struct SimulatorHostTests {
     func makeRuntime() async throws -> SimulatorPresentationRuntime { try await loadTestRuntime() }
 
     func makeController(_ display: TestDisplay,
-                                family: DeviceCapabilities.Family = .iPhone,
+                                family: SimulatorDeviceFamily = .iPhone,
                                 features: Set<String> = Self.defaultFeatures,
                                 framebufferMask: Bool = false,
                                 simctl: URL = URL(fileURLWithPath: "/usr/bin/false"),
@@ -558,11 +558,11 @@ struct SimulatorHostTests {
 
     func standaloneDeviceModel() -> DeviceModel {
         DeviceModel(inventory: .simulator(SimulatorHostDevice(identifier: "test-device", name: "Test iPhone", descriptiveName: "Test iPhone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")), source: LiveDeviceStateSource())
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)), source: LiveDeviceStateSource())
     }
 
     func makeSession(_ display: TestDisplay,
-                             family: DeviceCapabilities.Family = .iPhone,
+                             family: SimulatorDeviceFamily = .iPhone,
                              features: Set<String> = Self.defaultFeatures,
                              framebufferMask: Bool = false,
                              simctl: URL = URL(fileURLWithPath: "/usr/bin/false"),
@@ -588,7 +588,7 @@ struct SimulatorHostTests {
         display.pasteboardTransport = pasteboardTransport
         // Keep the external-display timeout short enough to exercise expiry.
         return DeviceSession(
-            device: availableDevice(identifier, "Test iPhone", runtime: "iOS", state: 3, deviceSetPath: deviceSetPath),
+            device: availableDevice(identifier, "Test iPhone", runtime: "iOS", state: .booted, deviceSetPath: deviceSetPath),
             capabilities: DeviceCapabilities(family: family, runtimeVersion: runtimeVersion,
                                              supportsFeature: { features.contains($0) },
                                              hasFramebufferMask: framebufferMask,

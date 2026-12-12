@@ -424,22 +424,21 @@ struct HostBehaviorTests {
 
     @Test func browserAndMenusKeepSameUDIDDevicesInTheirOwnSets() async throws {
         let source = TestCatalog()
-        let normal = availableDevice("same", "Normal", runtime: "iOS 27", state: 1)
-        let clone = AvailableDevice(identifier: "same", name: "Testing", descriptiveName: "Testing", runtimeIdentifier: normal.runtimeIdentifier,
-                                    runtimeName: normal.runtimeName, productFamily: 1, deviceTypeName: "iPhone", state: 1, deviceSetPath: "/custom/XCTestDevices")
+        let normal = availableDevice("same", "Normal", runtime: "iOS 27", state: .shutDown)
+        let clone = availableDevice("same", "Testing", runtime: "iOS 27", state: .shutDown, deviceSetPath: "/custom/XCTestDevices")
         source.devices = [normal, clone]
         let model = DeviceBrowserModel(source: source)
         await model.open(clone)?.value
-        #expect(source.opened == [clone.identity])
-        #expect(model.devices.first { $0.identity == normal.identity }?.state == 1)
-        #expect(model.devices.first { $0.identity == clone.identity }?.state == 3)
+        #expect(source.opened == [clone.id])
+        #expect(model.devices.first { $0.id == normal.id }?.state == .shutDown)
+        #expect(model.devices.first { $0.id == clone.id }?.state == .booted)
         await model.open(normal)?.value
-        #expect(source.opened == [clone.identity, normal.identity])
-        let items = OpenSimulatorMenu.items(for: [normal, clone], hasWindow: { $0 == clone.identity }, action: #selector(NSText.copy(_:)), target: nil)
-        #expect(items.map { $0.representedObject as? SimulatorDeviceIdentifier } == [normal.identity, normal.identity, clone.identity, clone.identity])
-        #expect(normal.identity.preferenceIdentifier == "same")
-        #expect(clone.identity.preferenceIdentifier != normal.identity.preferenceIdentifier)
-        #expect(try JSONDecoder().decode([SimulatorDeviceIdentifier].self, from: JSONEncoder().encode([normal.identity, clone.identity])) == [normal.identity, clone.identity])
+        #expect(source.opened == [clone.id, normal.id])
+        let items = SimulatorDeviceMenu.items(for: [normal, clone], hasWindow: { $0 == clone.id }, action: #selector(NSText.copy(_:)), target: nil)
+        #expect(items.map { $0.representedObject as? SimulatorDeviceIdentifier } == [normal.id, normal.id, clone.id, clone.id])
+        #expect(normal.id.preferenceIdentifier == "same")
+        #expect(clone.id.preferenceIdentifier != normal.id.preferenceIdentifier)
+        #expect(try JSONDecoder().decode([SimulatorDeviceIdentifier].self, from: JSONEncoder().encode([normal.id, clone.id])) == [normal.id, clone.id])
     }
 
     @Test func browserReflectsCatalogChangesAndReportsBootErrors() async throws {
@@ -447,8 +446,8 @@ struct HostBehaviorTests {
         let model = DeviceBrowserModel(source: source)
         let device = try #require(model.devices.first)
         await model.open(device)?.value
-        #expect(source.opened == [device.identity])
-        #expect(model.devices.first?.isBooted == true)
+        #expect(source.opened == [device.id])
+        #expect(model.devices.first?.state == .booted)
         source.failure = SimulatorError.operation("Boot failed")
         await model.open(device)?.value
         #expect(model.errorMessage == "Boot failed")
@@ -464,13 +463,13 @@ struct HostBehaviorTests {
         let shown = model.devices
         source.reloadFailure = DeviceOperationFailure.notSent(operation: "read the device set", heldBy: "read the device set")
         await model.reload()?.value
-        #expect(model.devices.map(\.identity) == shown.map(\.identity))
+        #expect(model.devices.map(\.id) == shown.map(\.id))
         #expect(model.errorMessage?.contains("has not returned") == true)
         source.reloadFailure = nil
         source.reloadedDevices = []
         // Showing what was last reported reads nothing.
         model.refresh()
-        #expect(model.devices.map(\.identity) == shown.map(\.identity))
+        #expect(model.devices.map(\.id) == shown.map(\.id))
         await model.reload()?.value
         #expect(model.devices.isEmpty)
     }

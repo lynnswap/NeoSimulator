@@ -500,7 +500,7 @@ package final class DeviceSidebarViewController: NSViewController, NSOutlineView
         if screens.screen(for: device.id) != nil { return true }
         switch device {
         case .simulator(let simulator):
-            return ["Booting", "Shutting Down"].contains(simulator.state)
+            return [.booting, .shuttingDown].contains(simulator.state)
         case .remote(let remote):
             return ["booting", "shuttingDown"].contains(remote.bootState ?? "")
         }
@@ -518,7 +518,7 @@ package final class DeviceSidebarViewController: NSViewController, NSOutlineView
 
     private func updateThumbnails() {
         let booted = manager.inventory.compactMap { device -> SimulatorHostDevice? in
-            guard case .simulator(let simulator) = device, simulator.state == "Booted" else { return nil }
+            guard case .simulator(let simulator) = device, simulator.state == .booted else { return nil }
             return simulator
         }
         var visible: [SimulatorHostDevice] = []
@@ -528,7 +528,7 @@ package final class DeviceSidebarViewController: NSViewController, NSOutlineView
            splitViewItem?.isCollapsed == false, range.location != NSNotFound {
             for index in range.location..<NSMaxRange(range) {
                 guard let row = table.item(atRow: index) as? DeviceRow,
-                      case .simulator(let device) = devicesByID[row.id], device.state == "Booted" else { continue }
+                      case .simulator(let device) = devicesByID[row.id], device.state == .booted else { continue }
                 visible.append(device)
             }
         }
@@ -685,7 +685,7 @@ package final class DeviceSidebarViewController: NSViewController, NSOutlineView
                     runtimeIdentifier: "preview-runtime",
                     runtimeName: "iPadOS 27.2",
                     productFamily: "iPad",
-                    state: "Shutdown"
+                    state: .shutDown
                 )),
             .simulator(
                 SimulatorHostDevice(
@@ -695,7 +695,7 @@ package final class DeviceSidebarViewController: NSViewController, NSOutlineView
                     runtimeIdentifier: "preview-watch-runtime",
                     runtimeName: "watchOS 27.2",
                     productFamily: "Apple Watch",
-                    state: "Shutdown"
+                    state: .shutDown
                 )),
         ])
         let manager = SimulatorManagerModel(

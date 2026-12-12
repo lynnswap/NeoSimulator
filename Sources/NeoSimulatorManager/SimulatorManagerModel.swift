@@ -530,7 +530,7 @@ package final class SimulatorManagerModel {
 
     package func activePairedDevice(for identifier: DeviceInventoryID) -> SimulatorHostDevice? {
         guard case .simulator(let device)? = inventory.first(where: { $0.id == identifier }),
-              device.state == "Booted", let pairedID = device.activePairedDeviceID,
+              device.state == .booted, let pairedID = device.activePairedDeviceID,
               case .simulator(let paired)? = inventory.first(where: { $0.id == pairedID }) else { return nil }
         return paired
     }
@@ -587,7 +587,7 @@ package final class SimulatorManagerModel {
         guard !managingDeviceIDs.contains(device.id) else { return false }
         switch device {
         case .simulator(let simulator):
-            return simulator.isAvailable && ["Booted", "Shutdown"].contains(simulator.state)
+            return simulator.isAvailable && [.booted, .shutDown].contains(simulator.state)
         case .remote(let remote):
             return !holdsAllEdits && !queuedDeviceIDs.contains(device.id) && remote.isAvailable
                 && !remote.needsHostPairing
@@ -1379,7 +1379,7 @@ package final class SimulatorManagerModel {
     /// Whether admitting `operation` now would only attach the screen of its running device.
     private func attachesOnAdmission(_ operation: PendingOperation) -> Bool {
         guard operation.attachesRunningDevice, let request = operation.openDevice else { return false }
-        return devices.contains { $0.inventoryID == request.deviceID && $0.state == "Booted" }
+        return devices.contains { $0.inventoryID == request.deviceID && $0.state == .booted }
     }
 
     private func resumeOperations() {

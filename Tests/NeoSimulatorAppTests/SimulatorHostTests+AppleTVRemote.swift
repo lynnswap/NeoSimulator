@@ -96,7 +96,7 @@ extension SimulatorHostTests {
         let fullScreen = try #require(windowMenu.items.first { $0.title == "Enter Full Screen" })
         #expect(fullScreen.keyEquivalent == "f" && fullScreen.keyEquivalentModifierMask == [.command, .control])
         #expect(item.keyEquivalent == "r" && item.keyEquivalentModifierMask == [.command, .shift])
-        for family in [DeviceCapabilities.Family.iPhone, .iPad, .tv, .watch, .vision] {
+        for family in [SimulatorDeviceFamily.iPhone, .iPad, .tv, .watch, .vision] {
             menus.updateVisibility(in: windowMenu, for: DeviceCapabilities(family: family, runtimeVersion: 0x1B_00_00,
                                                                            supportsFeature: { _ in false }))
             #expect(!item.isHidden)
@@ -250,7 +250,7 @@ extension SimulatorHostTests {
     @Test func theRemoteClosesForAnotherDeviceAndWithTheLastAppleTVAsInSimulatorApp() throws {
         _ = NSApplication.shared
         let remote = TVRemoteController(target: { nil })
-        func make(_ family: DeviceCapabilities.Family, _ features: Set<String>) throws -> DeviceWindowController {
+        func make(_ family: SimulatorDeviceFamily, _ features: Set<String>) throws -> DeviceWindowController {
             let controller = try makeController(TestDisplay(), family: family, features: features, tvRemote: remote)
             controller.showWindow(nil)
             return controller
@@ -300,7 +300,7 @@ extension SimulatorHostTests {
             """.write(to: simctl, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: simctl.path)
         let quality = "com.apple.UIKit.ForceGraphicsQuality"
-        for family in [DeviceCapabilities.Family.tv, .iPhone] {
+        for family in [SimulatorDeviceFamily.tv, .iPhone] {
             let display = TestDisplay()
             let controller = try makeController(display, family: family,
                                                 features: [DeviceCapabilities.graphicsQualityOverride], simctl: simctl)

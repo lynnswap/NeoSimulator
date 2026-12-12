@@ -120,9 +120,10 @@ struct ManagerModelTests {
 
     /// What a screen does as it connects: it reports its own record of the device, and shows the model it gets back.
     func connectScreen(_ registry: DeviceRegistry, booted: Bool, name: String = "Test Phone", lastBootDate: Date? = nil) -> DeviceModel {
-        let record = AvailableDevice(identifier: "same-udid", name: name, descriptiveName: name, runtimeIdentifier: "test-runtime",
-                                     runtimeName: "iOS", productFamily: 1, deviceTypeName: "Phone", state: booted ? 3 : 1, deviceSetPath: nil)
-        return registry.presentedModel(of: record, lastBootDate: lastBootDate, ownerXcodeURL: URL(fileURLWithPath: "/Screen Xcode.app"),
+        let record = SimulatorDeviceSnapshot(id: SimulatorDeviceIdentifier("same-udid"), name: name, descriptiveName: name,
+                                             runtimeIdentifier: "test-runtime", runtimeName: "iOS", family: .iPhone,
+                                             modelName: "Phone", state: booted ? .booted : .shutDown, lastBootDate: lastBootDate)
+        return registry.presentedModel(of: record, ownerXcodeURL: URL(fileURLWithPath: "/Screen Xcode.app"),
             channel: SimulatorDeviceChannel(scope: .device(DeviceAddress(identifier: "same-udid", deviceSetPath: nil))))
     }
 
@@ -150,7 +151,7 @@ struct ManagerModelTests {
             .appending(path: "ServiceProfiles.json")
     }
 
-    func simulator(deviceSet: String? = nil, name: String = "Test Phone", state: String = "Booted",
+    func simulator(deviceSet: String? = nil, name: String = "Test Phone", state: SimulatorDeviceState = .booted,
                            lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil) -> InventoryDevice {
         .simulator(SimulatorHostDevice(identifier: "same-udid", name: name, descriptiveName: name,
             runtimeIdentifier: "test-runtime", runtimeName: "iOS", productFamily: "iPhone", state: state,

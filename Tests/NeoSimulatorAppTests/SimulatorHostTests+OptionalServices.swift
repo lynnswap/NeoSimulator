@@ -618,7 +618,7 @@ extension SimulatorHostTests {
     @Test func windowImportInvalidatesTheSharedApplicationsEvenWhenTheBatchFails() async throws {
         let source = ManagerModelSource(devices: [], inspectorResponse: "{}")
         let model = DeviceModel(inventory: .simulator(SimulatorHostDevice(identifier: "test-device", name: "Test iPhone", descriptiveName: "Test iPhone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")), source: source)
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)), source: source)
         let session = try makeSession(TestDisplay(), simctl: URL(fileURLWithPath: "/usr/bin/true"), model: model)
         let interest = model.keepCurrent(.applications)
         defer { interest.release() }

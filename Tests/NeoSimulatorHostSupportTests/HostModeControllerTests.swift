@@ -173,7 +173,7 @@ struct HostModeControllerTests {
         let xcode = XcodeInstallation(applicationURL: URL(fileURLWithPath: "/Xcode.app"), version: try ToolVersion("27.2"), buildVersion: "fixture")
         let devices = ["A", "B"].map {
             SimulatorHostDevice(identifier: $0, name: $0, descriptiveName: $0, runtimeIdentifier: "runtime",
-                                runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
+                                runtimeName: "iOS", productFamily: "iPhone", state: .booted)
         }
         let catalog = try await controller.readScreenOpenCatalog { [(xcode, devices)] }
         // Another Xcode launched an app in both running simulators, but only A's screen is open.
@@ -1469,31 +1469,19 @@ struct HostModeControllerTests {
 
 @Suite struct SimulatorDeviceCatalogTests {
     @Test func menusListAvailableDevicesAcrossSupportedFamilies() async throws {
-        let data = Data(#"""
-        {
-          "devicetypes": [
-            {"identifier":"phone-type","productFamily":"iPhone","modelIdentifier":"iPhone19,2"},
-            {"identifier":"tv-type","productFamily":"Apple TV"}
-          ],
-          "runtimes": [
-            {"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-0","name":"Unavailable iOS 27.0","isAvailable":false},
-            {"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-0","name":"iOS 27.0","isAvailable":true},
-            {"identifier":"com.apple.CoreSimulator.SimRuntime.tvOS-27-0","name":"tvOS 27.0","isAvailable":true},
-            {"identifier":"com.apple.CoreSimulator.SimRuntime.tvOS-27-0","name":"Another tvOS 27.0 build","isAvailable":true}
-          ],
-          "devices": {
-            "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
-              {"udid":"phone","deviceTypeIdentifier":"phone-type","name":"iPhone","state":"Booted","isAvailable":true},
-              {"udid":"missing","deviceTypeIdentifier":"phone-type","name":"Unavailable","state":"Shutdown","isAvailable":false}
-            ],
-            "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [
-              {"udid":"tv","deviceTypeIdentifier":"tv-type","name":"Apple TV","state":"Shutdown","isAvailable":true}
-            ]
-          }
-        }
-        """#.utf8)
-        let devices = try SimulatorDeviceCatalog.decode(data)
-        let clones = try SimulatorDeviceCatalog.decode(data, deviceSetPath: "/custom/XCTestDevices")
+        let snapshot = SimulatorInventorySnapshot(devices: [
+            .init(identifier: "phone", name: "iPhone", runtimeIdentifier: "ios", runtimeName: "iOS 27.0",
+                  productFamily: "iPhone", state: 3, modelIdentifier: "iPhone19,2", deviceTypeIdentifier: "phone-type",
+                  isAvailable: true, lastUsedAt: nil, dataPath: nil),
+            .init(identifier: "missing", name: "Unavailable", runtimeIdentifier: "ios", runtimeName: "iOS 27.0",
+                  productFamily: "iPhone", state: 1, modelIdentifier: nil, deviceTypeIdentifier: "phone-type",
+                  isAvailable: false, lastUsedAt: nil, dataPath: nil),
+            .init(identifier: "tv", name: "Apple TV", runtimeIdentifier: "tvos", runtimeName: "tvOS 27.0",
+                  productFamily: "Apple TV", state: 1, modelIdentifier: nil, deviceTypeIdentifier: "tv-type",
+                  isAvailable: true, lastUsedAt: nil, dataPath: nil),
+        ], pairs: [])
+        let devices = SimulatorDeviceCatalog.devices(in: snapshot)
+        let clones = SimulatorDeviceCatalog.devices(in: snapshot, deviceSetPath: "/custom/XCTestDevices")
         #expect(clones.allSatisfy { $0.deviceSetPath == "/custom/XCTestDevices" })
         #expect(devices.allSatisfy { $0.deviceSetPath == nil })
         var reportedFailure = false
@@ -1510,7 +1498,7 @@ struct HostModeControllerTests {
         }
         #expect(!reportedFailure)
         #expect(Set(devices.map(\.identifier)) == ["phone", "tv"])
-        #expect(devices.first(where: { $0.identifier == "phone" })?.state == "Booted")
+        #expect(devices.first(where: { $0.identifier == "phone" })?.state == .booted)
         #expect(devices.first(where: { $0.identifier == "phone" })?.runtimeName == "iOS 27.0")
         #expect(devices.first(where: { $0.identifier == "phone" })?.modelIdentifier == "iPhone19,2")
         #expect(devices.first(where: { $0.identifier == "tv" })?.modelIdentifier == nil)

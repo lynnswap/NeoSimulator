@@ -186,7 +186,7 @@ package final class DeviceScreenViewController: NSViewController, NSMenuItemVali
         let device = previewDevice.flatMap { preview in model.inventory.first { $0.id == preview.id } }
         let isOpening = device.map { model.openingDeviceIDs.contains($0.id) } == true
         let isShutdown: Bool
-        if case .simulator(let simulator)? = device { isShutdown = simulator.state == "Shutdown" } else { isShutdown = false }
+        if case .simulator(let simulator)? = device { isShutdown = simulator.state == .shutDown } else { isShutdown = false }
         let needsPairing = device.map(model.needsHostPairing) == true
         viewScreen.title =
             needsPairing ? "Pair" : (isOpening ? "Cancel Opening" : (isShutdown ? "Start" : "View Screen"))

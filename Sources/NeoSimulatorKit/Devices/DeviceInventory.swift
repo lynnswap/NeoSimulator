@@ -28,7 +28,7 @@ package enum InventoryDevice: Equatable, Sendable, Identifiable {
 
     package var id: DeviceInventoryID {
         switch self {
-        case .simulator(let device): .simulator(udid: device.identifier, deviceSetPath: device.deviceSetPath)
+        case .simulator(let device): device.inventoryID
         case .remote(let device): .coreDevice(device.identifier)
         }
     }
@@ -282,19 +282,19 @@ package struct SimulatorInventoryReader {
                 do {
                     let catalog = try await readCatalog(xcode, path)
                     var bootDates: [String: Date] = [:]
-                    if catalog.contains(where: { $0.state == "Booted" }), let readBootDates {
+                    if catalog.contains(where: { $0.state == .booted }), let readBootDates {
                         do { bootDates = try await readBootDates(xcode, path) }
                         catch is CancellationError { throw CancellationError() }
                         catch { issues.append(.init(source: .simulatorBootDates(xcodeURL: xcode, deviceSetPath: path), error: error)) }
                     }
                     for record in catalog {
                         let device = record.inventoryCopy(ownerXcodeURL: record.ownerXcodeURL,
-                                                          lastBootDate: record.state == "Booted" ? bootDates[record.identifier] : nil)
+                                                          lastBootDate: record.state == .booted ? bootDates[record.identifier] : nil)
                         let item = InventoryDevice.simulator(device)
                         sources[item.id, default: []].insert(.simulators(xcodeURL: xcode, deviceSetPath: path))
                         if let position = positions[item.id] {
                             if !devices[position].isAvailable && item.isAvailable { devices[position] = item }
-                            else if case .simulator(let previous) = devices[position], previous.state == "Booted",
+                            else if case .simulator(let previous) = devices[position], previous.state == .booted,
                                     previous.lastBootDate == nil, let date = device.lastBootDate {
                                 devices[position] = .simulator(previous.inventoryCopy(ownerXcodeURL: previous.ownerXcodeURL,
                                                                                      lastBootDate: date))
@@ -314,7 +314,7 @@ package struct SimulatorInventoryReader {
 
 extension SimulatorHostDevice {
     package func inventoryCopy(ownerXcodeURL: URL?, capabilities: Set<String>? = nil,
-                               coreDevice: CoreDeviceInventoryRecord? = nil, state: String? = nil, lastBootDate: Date? = nil) -> Self {
+                               coreDevice: CoreDeviceInventoryRecord? = nil, state: SimulatorDeviceState? = nil, lastBootDate: Date? = nil) -> Self {
         var device = self
         device.ownerXcodeURL = ownerXcodeURL
         if let capabilities { device.simulatorCapabilities = capabilities }
@@ -346,7 +346,7 @@ package struct SimulatorHostDevice: Sendable, Equatable {
     package let runtimeIdentifier: String
     package let runtimeName: String
     package let productFamily: String
-    package private(set) var state: String
+    package private(set) var state: SimulatorDeviceState
     package private(set) var ownerXcodeURL: URL?
     /// The Xcode whose catalog listed this entry as available during an inventory read, if any.
     /// It records where the entry came from; `ownerXcodeURL` remains the renderer that owns the device.
@@ -369,7 +369,7 @@ package struct SimulatorHostDevice: Sendable, Equatable {
     /// CoreDevice's matching default-set record, including host connection information.
     package private(set) var coreDevice: CoreDeviceInventoryRecord?
 
-    package init(identifier: String, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, productFamily: String, state: String, ownerXcodeURL: URL? = nil, catalogXcodeURL: URL? = nil, deviceSetPath: String? = nil, modelIdentifier: String? = nil, deviceTypeIdentifier: String? = nil, isAvailable: Bool = true, lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil, capabilities: Set<String> = [], pairIdentifiers: Set<String> = [], activePairedDeviceID: DeviceInventoryID? = nil, coreDevice: CoreDeviceInventoryRecord? = nil) {
+    package init(identifier: String, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, productFamily: String, state: SimulatorDeviceState, ownerXcodeURL: URL? = nil, catalogXcodeURL: URL? = nil, deviceSetPath: String? = nil, modelIdentifier: String? = nil, deviceTypeIdentifier: String? = nil, isAvailable: Bool = true, lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil, capabilities: Set<String> = [], pairIdentifiers: Set<String> = [], activePairedDeviceID: DeviceInventoryID? = nil, coreDevice: CoreDeviceInventoryRecord? = nil) {
         self.identifier = identifier
         self.name = name
         self.descriptiveName = descriptiveName
@@ -480,7 +480,7 @@ package enum SimulatorDeviceCatalog {
             return SimulatorHostDevice(identifier: device.identifier, name: device.name,
                 descriptiveName: "\(device.name) — \(device.runtimeName)",
                 runtimeIdentifier: device.runtimeIdentifier, runtimeName: device.runtimeName,
-                productFamily: supported ? device.productFamily : "", state: device.state,
+                productFamily: supported ? device.productFamily : "", state: SimulatorDeviceState(rawValue: device.state) ?? .unknown,
                 catalogXcodeURL: device.isAvailable ? catalogXcodeURL : nil, deviceSetPath: deviceSetPath,
                 modelIdentifier: supported ? device.modelIdentifier : nil, deviceTypeIdentifier: device.deviceTypeIdentifier,
                 isAvailable: device.isAvailable, lastUsedAt: device.lastUsedAt,
@@ -493,40 +493,6 @@ package enum SimulatorDeviceCatalog {
         }.sorted(by: orderedBefore)
     }
 
-    private struct Catalog: Decodable {
-        struct Runtime: Decodable {
-            let identifier: String
-            let name: String
-            let isAvailable: Bool
-        }
-        struct Device: Decodable {
-            let udid: String
-            let deviceTypeIdentifier: String
-            let name: String
-            let state: String
-            let isAvailable: Bool
-            let lastUsedAt: String?
-            let dataPath: String?
-        }
-        struct DeviceType: Decodable {
-            let identifier: String
-            let productFamily: String
-            let modelIdentifier: String?
-        }
-        let devicetypes: [DeviceType]
-        let runtimes: [Runtime]
-        let devices: [String: [Device]]
-        struct Pair: Decodable {
-            struct Member: Decodable { let udid: String }
-            let watch: Member
-            let phone: Member
-            let state: String?
-
-            var isActive: Bool { state == "(active, connected)" || state == "(active, disconnected)" }
-        }
-        let pairs: [String: Pair]?
-    }
-
     /// A failed testing catalog leaves the normal devices available. Cancellation ends the read instead,
     /// because the testing devices did not go away.
     package nonisolated(nonsending) static func appendingTestingDevices(
@@ -535,58 +501,6 @@ package enum SimulatorDeviceCatalog {
         do { return devices + (try await readTesting()) }
         catch is CancellationError { throw CancellationError() }
         catch { onFailure(error); return devices }
-    }
-
-    package static func decode(_ data: Data, deviceSetPath: String? = nil, includeUnavailable: Bool = false,
-                       catalogXcodeURL: URL? = nil) throws -> [SimulatorHostDevice] {
-        let catalog = try JSONDecoder().decode(Catalog.self, from: data)
-        let supportedFamilies: Set<String> = ["iPhone", "iPad", "Apple TV", "Apple Watch", "Apple Vision"]
-        let supportedTypes = Dictionary(uniqueKeysWithValues: catalog.devicetypes.filter { supportedFamilies.contains($0.productFamily) }.map { ($0.identifier, $0) })
-        // Multiple installed builds can share a runtime identifier.
-        let runtimes = Dictionary(catalog.runtimes.map { ($0.identifier, $0) }, uniquingKeysWith: { first, next in
-            !first.isAvailable && next.isAvailable ? next : first
-        })
-        return catalog.devices.flatMap { runtimeIdentifier, devices in
-            let runtime = runtimes[runtimeIdentifier]
-            return devices.compactMap { device -> SimulatorHostDevice? in
-                let available = device.isAvailable && runtime?.isAvailable == true
-                let type = supportedTypes[device.deviceTypeIdentifier]
-                guard includeUnavailable || (available && type != nil) else { return nil }
-                let runtimeName = runtime?.name ?? runtimeIdentifier
-                let lastUsedAt = device.lastUsedAt.flatMap { value in
-                    (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))
-                        ?? (try? Date.ISO8601FormatStyle().parse(value))
-                }
-                return SimulatorHostDevice(
-                    identifier: device.udid,
-                    name: device.name,
-                    descriptiveName: "\(device.name) — \(runtimeName)",
-                    runtimeIdentifier: runtimeIdentifier,
-                    runtimeName: runtimeName,
-                    productFamily: type?.productFamily ?? "",
-                    state: device.state,
-                    catalogXcodeURL: available ? catalogXcodeURL : nil,
-                    deviceSetPath: deviceSetPath,
-                    modelIdentifier: type?.modelIdentifier,
-                    deviceTypeIdentifier: device.deviceTypeIdentifier,
-                    isAvailable: available,
-                    lastUsedAt: lastUsedAt,
-                    createdAt: device.dataPath.flatMap { path in
-                        try? URL(filePath: path).deletingLastPathComponent()
-                            .resourceValues(forKeys: [.creationDateKey]).creationDate
-                    },
-                    pairIdentifiers: Set((catalog.pairs ?? [:]).compactMap { pairID, pair in
-                        pair.watch.udid == device.udid || pair.phone.udid == device.udid ? pairID : nil
-                    }),
-                    activePairedDeviceID: (catalog.pairs ?? [:]).values.first(where: {
-                        $0.isActive && ($0.watch.udid == device.udid || $0.phone.udid == device.udid)
-                    }).map { pair in
-                        .simulator(udid: pair.watch.udid == device.udid ? pair.phone.udid : pair.watch.udid,
-                                   deviceSetPath: deviceSetPath)
-                    }
-                )
-            }
-        }.sorted(by: orderedBefore)
     }
 
     private static func orderedBefore(_ lhs: SimulatorHostDevice, _ rhs: SimulatorHostDevice) -> Bool {
@@ -618,7 +532,7 @@ package enum SimulatorDeviceSets {
 extension InventoryDevice {
     package var canInspectSettings: Bool {
         switch self {
-        case .simulator(let device): device.isAvailable && device.state == "Booted"
+        case .simulator(let device): device.isAvailable && device.state == .booted
         case .remote(let device): device.isAvailable
         }
     }
@@ -631,7 +545,7 @@ extension InventoryDevice {
     /// launchd can be read only inside a booted simulator; physical devices and VMs keep their services.
     package var canInspectBackgroundServices: Bool {
         guard case .simulator(let device) = self else { return false }
-        return device.isAvailable && device.state == "Booted"
+        return device.isAvailable && device.state == .booted
     }
 
     package func supports(coreDeviceFeature feature: String) -> Bool {

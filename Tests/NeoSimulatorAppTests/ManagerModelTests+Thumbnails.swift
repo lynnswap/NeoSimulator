@@ -36,7 +36,7 @@ extension ManagerModelTests {
 
     @Test func thumbnailsReleaseLiveSurfacesAndKeepOnlyFrozenImagesOffscreen() async throws {
         let device = SimulatorHostDevice(identifier: "thumbnail", name: "Phone", descriptiveName: "Phone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)
         let identifier = InventoryDevice.simulator(device).id
         let source = ThumbnailTestSource()
         var receive: ((DeviceThumbnailFrame?) -> Void)?
@@ -63,7 +63,7 @@ extension ManagerModelTests {
 
     @Test func visibleThumbnailsRecoverFromConnectionAndStreamFailures() async throws {
         let device = SimulatorHostDevice(identifier: "thumbnail-retry", name: "Phone", descriptiveName: "Phone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted)
         let identifier = InventoryDevice.simulator(device).id
         var attempts = 0
         var sources: [Int: ThumbnailTestSource] = [:]
@@ -121,7 +121,7 @@ extension ManagerModelTests {
     @Test func thumbnailsReuseVisibleSubscriptionsAndStopOffscreenDevices() async throws {
         let devices = ["A", "B"].map { name in
             SimulatorHostDevice(identifier: name, name: name, descriptiveName: name, runtimeIdentifier: "runtime",
-                                runtimeName: "iOS", productFamily: "iPhone", state: "Booted")
+                                runtimeName: "iOS", productFamily: "iPhone", state: .booted)
         }
         var sources: [String: ThumbnailTestSource] = [:]
         let thumbnails = DeviceThumbnailStore { device, _, _ in

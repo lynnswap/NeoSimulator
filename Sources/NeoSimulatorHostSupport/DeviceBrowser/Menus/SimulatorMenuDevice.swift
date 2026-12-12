@@ -1,18 +1,19 @@
 import NeoSimulatorKit
-package struct SimulatorMenuDevice<ID: Hashable> {
-    package let identifier: ID
-    package let name: String
-    package let descriptiveName: String
-    package let runtimeIdentifier: String
-    package let runtimeName: String
-    package let state: UInt
 
-    package init(identifier: ID, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, state: UInt) {
-        self.identifier = identifier
-        self.name = name
-        self.descriptiveName = descriptiveName
-        self.runtimeIdentifier = runtimeIdentifier
-        self.runtimeName = runtimeName
-        self.state = state
-    }
+package protocol SimulatorMenuDevice {
+    associatedtype MenuID
+    var menuID: MenuID { get }
+    var name: String { get }
+    var descriptiveName: String { get }
+    var runtimeIdentifier: String { get }
+    var runtimeName: String { get }
+    var state: SimulatorDeviceState { get }
+}
+
+extension SimulatorDeviceSnapshot: SimulatorMenuDevice {
+    package var menuID: SimulatorDeviceIdentifier { id }
+}
+
+extension SimulatorHostDevice: SimulatorMenuDevice {
+    package var menuID: DeviceInventoryID { inventoryID }
 }
