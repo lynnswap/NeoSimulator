@@ -33,12 +33,8 @@ package enum CoreDeviceInventory {
         let reality = try await resolve("CoreDevice.DeviceReality")
         let fidelity = try await resolveIfPresent("CoreDeviceUtilities.DeviceFidelity")
         let cpu = try await resolve("CoreDevice.CPUType")
-        let (platform, platformProperty, platformValue) = if let platform = try await resolveIfPresent("CoreDeviceUtilities.OSPlatform") {
-            (platform, "osPlatform", "rawValue")
-        } else {
-            // The older devicectl formats DevicePlatform using jsonValue.
-            (try await resolve("CoreDeviceProtocols.DevicePlatform"), "platform", "jsonValue")
-        }
+        let osPlatform = try await resolveIfPresent("CoreDeviceUtilities.OSPlatform")
+        let platform = if let osPlatform { osPlatform } else { try await resolve("CoreDeviceProtocols.DevicePlatform") }
         let versions = try await resolve("CoreDevice.OSBuildVersions")
         let build = try await resolve("CoreDevice.BuildUpdate")
         let version = try await resolve("CoreDevice.VersionNumber")
@@ -65,6 +61,11 @@ package enum CoreDeviceInventory {
             try await owner.resolve(.swift(.getter(name, as: (() -> T).self,
                 valueABIs: abis, receiverABI: owner == remote ? nil : abis[owner])))
         }
+        // DeviceFidelity and OSPlatform expose their stable names as identifier in CoreDeviceUtilities 699.4.
+        func identifierGetter(_ type: NativeSwiftType) async throws -> NativeSwiftMethod<() -> String> {
+            do { return try await getter(type, "identifier", String.self) }
+            catch ABIResolutionError.declarationNotFound { return try await getter(type, "rawValue", String.self) }
+        }
         func field(_ name: String, _ value: NativeSwiftType, _ descriptor: NativeSwiftType) async throws
             -> (NativeSwiftValue, NativeSwiftMethod<(NativeSwiftValue) -> NativeSwiftValue?>)
         {
@@ -77,9 +78,9 @@ package enum CoreDeviceInventory {
         let readFidelity: (@MainActor (NativeSwiftValue) throws -> String?)?
         if let fidelity, let descriptorOfFidelity {
             let (descriptor, value) = try await field("fidelity", fidelity, descriptorOfFidelity)
-            let raw = try await getter(fidelity, "rawValue", String.self)
+            let readIdentifier = try await identifierGetter(fidelity)
             readFidelity = { info in
-                try unsafe value.unsafeInvoke(on: info, descriptor).map { try unsafe raw.unsafeInvoke(on: $0) }
+                try unsafe value.unsafeInvoke(on: info, descriptor).map { try unsafe readIdentifier.unsafeInvoke(on: $0) }
             }
         } else { readFidelity = nil }
         let (preparednessField, preparednessValue) = try await field("preparednessState", preparedness, descriptorOfPreparedness)
@@ -96,7 +97,12 @@ package enum CoreDeviceInventory {
         let readCPU = try await getter(info, "cpuType", NativeSwiftValue?.self)
         let cpuType = try await getter(cpu, "type", Int32.self)
         let cpuSubtype = try await getter(cpu, "subType", Int32.self)
-        let readPlatform = try await getter(info, platformProperty, NativeSwiftValue?.self)
+        let (readPlatform, platformText) = if let osPlatform {
+            (try await getter(info, "osPlatform", NativeSwiftValue?.self), try await identifierGetter(osPlatform))
+        } else {
+            // The older devicectl formats DevicePlatform using jsonValue.
+            (try await getter(info, "platform", NativeSwiftValue?.self), try await getter(platform, "jsonValue", String.self))
+        }
         let readVersion = try await getter(info, "osVersionNumber", NativeSwiftValue?.self)
         let readBuilds = try await getter(info, "osBuildVersions", NativeSwiftValue?.self)
         let readBuildUpdate = try await getter(info, "osBuildUpdate", NativeSwiftValue?.self)
@@ -115,7 +121,6 @@ package enum CoreDeviceInventory {
         let readDate = try await getter(info, "lastConnectionDate", Date?.self)
         let readVisibility = try await getter(info, "visibilityClass", NativeSwiftValue.self)
         let realityRaw = try await getter(reality, "rawValue", String.self)
-        let platformText = try await getter(platform, platformValue, String.self)
         let trainRaw = try await getter(train, "rawValue", String.self)
         let stateRaw = try await getter(state, "rawValue", String.self)
         let pairingRaw = try await getter(pairing, "rawValue", String.self)
