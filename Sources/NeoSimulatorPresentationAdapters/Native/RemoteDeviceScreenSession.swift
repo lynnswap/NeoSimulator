@@ -15,7 +15,7 @@ package struct RemoteDeviceVideoAttributes: Equatable, Sendable {
 package final class RemoteDeviceScreenSession {
     package enum State: Equatable, Sendable { case idle, connecting, connected, stopping, stopped, failed }
 
-    package let device: CoreDeviceDevice
+    package let device: CoreDeviceInventoryRecord
     package var deviceID: DeviceInventoryID { .coreDevice(device.identifier) }
     /// The device's frame, with its screen inside it.
     package var contentView: NSView { frame }
@@ -54,10 +54,10 @@ package final class RemoteDeviceScreenSession {
     /// Receives each app-resize failure that leaves the screen connected; lastError also keeps it.
     package var onAppResizeFailure: ((any Error) -> Void)?
 
-    private let makeTransport: @MainActor (CoreDeviceDevice, NSView, String?) async throws -> any RemoteScreenTransport
+    private let makeTransport: @MainActor (CoreDeviceInventoryRecord, NSView, String?) async throws -> any RemoteScreenTransport
     private let captureSources: any RemoteScreenCaptureSourceCatalog
-    private let makeResizeTransport: @MainActor (CoreDeviceDevice) async throws -> (any AppResizeTransport)?
-    private let readDisplay: @MainActor (CoreDeviceDevice) async throws -> RemoteDeviceDisplay?
+    private let makeResizeTransport: @MainActor (CoreDeviceInventoryRecord) async throws -> (any AppResizeTransport)?
+    private let readDisplay: @MainActor (CoreDeviceInventoryRecord) async throws -> RemoteDeviceDisplay?
     private let frame = RemoteDeviceFrameView()
     private var framePreparation: Task<Void, Never>?
     /// The display that the transport last reported showing. The frame follows it without another read.
@@ -118,7 +118,7 @@ package final class RemoteDeviceScreenSession {
             readDisplay: readDisplay, makeTransport: makeTransport)
     }
 
-    package convenience init(device: CoreDeviceDevice) {
+    package convenience init(device: CoreDeviceInventoryRecord) {
         let sources = ScreenCaptureSourceCatalog.shared
         self.init(device: device, captureSources: sources, makeResizeTransport: CoreDeviceScreenTransport.resizeTransport,
                   readDisplay: CoreDeviceScreenTransport.primaryDisplay) {
@@ -126,11 +126,11 @@ package final class RemoteDeviceScreenSession {
         }
     }
 
-    package init(device: CoreDeviceDevice,
+    package init(device: CoreDeviceInventoryRecord,
          captureSources: any RemoteScreenCaptureSourceCatalog = ScreenCaptureSourceCatalog.shared,
-         makeResizeTransport: @escaping @MainActor (CoreDeviceDevice) async throws -> (any AppResizeTransport)? = { _ in nil },
-         readDisplay: @escaping @MainActor (CoreDeviceDevice) async throws -> RemoteDeviceDisplay? = { _ in nil },
-         makeTransport: @escaping @MainActor (CoreDeviceDevice, NSView, String?) async throws -> any RemoteScreenTransport) {
+         makeResizeTransport: @escaping @MainActor (CoreDeviceInventoryRecord) async throws -> (any AppResizeTransport)? = { _ in nil },
+         readDisplay: @escaping @MainActor (CoreDeviceInventoryRecord) async throws -> RemoteDeviceDisplay? = { _ in nil },
+         makeTransport: @escaping @MainActor (CoreDeviceInventoryRecord, NSView, String?) async throws -> any RemoteScreenTransport) {
         self.device = device
         self.captureSources = captureSources
         self.makeTransport = makeTransport

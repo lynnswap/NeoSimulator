@@ -52,7 +52,7 @@ struct DeviceInventoryTests {
     }
 
     @Test func anUnclassifiedPairableDeviceRemainsInTheInventory() async throws {
-        let unpaired = CoreDeviceDevice(identifier: "unpaired", reality: "unknown", reportedName: "Unpaired Phone",
+        let unpaired = CoreDeviceInventoryRecord(identifier: "unpaired", reality: "unknown", reportedName: "Unpaired Phone",
             connectionState: "disconnected", pairingState: "unpaired",
             capabilities: ["com.apple.coredevice.feature.inititatepairing"])
         let snapshot = try await LiveDeviceInventory.readCoreDeviceInventory { [unpaired] }
@@ -338,18 +338,18 @@ struct DeviceInventoryTests {
     }
 
     private static let coreDeviceRecords = [
-        CoreDeviceDevice(identifier: "remote-command-id", udid: "hardware-udid", reality: "physical",
+        CoreDeviceInventoryRecord(identifier: "remote-command-id", udid: "hardware-udid", reality: "physical",
             reportedName: "Test Phone", modelIdentifier: "iPhone99,1", modelName: "Test Hardware",
             cpuType: .init(type: 16777228, subtype: -2147483646), platform: "iOS", osVersion: "27.0",
             osBuild: "27A100", connectionState: "connected", pairingState: "paired", transportType: "wired",
             bootState: "booted", capabilities: ["com.apple.coredevice.feature.installapp"],
             lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100)),
-        CoreDeviceDevice(identifier: "vm-command-id", udid: "vm-hardware-udid", reality: "virtual",
+        CoreDeviceInventoryRecord(identifier: "vm-command-id", udid: "vm-hardware-udid", reality: "virtual",
             reportedName: "Test VM", modelIdentifier: "iPhone99,11", osBuild: "24B114",
             osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
                 revisionExtraString: nil, factoryIdentifier: nil),
             connectionState: "unavailable", capabilities: ["com.apple.coredevice.feature.unpairdevice"]),
-        CoreDeviceDevice(identifier: "simulator-command-id", udid: "simulator-udid", reality: "simulated",
+        CoreDeviceInventoryRecord(identifier: "simulator-command-id", udid: "simulator-udid", reality: "simulated",
             reportedName: "CoreDevice Simulator Name", modelIdentifier: "iPhone99,2",
             cpuType: .init(type: 16777228, subtype: 0), platform: "iOS", osBuild: "24B114",
             osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 101, 6, 19],
@@ -358,7 +358,7 @@ struct DeviceInventoryTests {
             bootState: "shutdown", preparednessState: 0,
             capabilities: ["com.apple.coredevice.feature.customizeuistyle"],
             lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100)),
-        CoreDeviceDevice(identifier: "coredevice-only-simulator", udid: "coredevice-only-simulator",
+        CoreDeviceInventoryRecord(identifier: "coredevice-only-simulator", udid: "coredevice-only-simulator",
             reality: "simulated", osBuild: "24B114")
     ]
 

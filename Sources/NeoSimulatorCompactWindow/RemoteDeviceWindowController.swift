@@ -18,7 +18,7 @@ package final class RemoteDeviceWindowController: NSWindowController, NSWindowDe
             }
         }
     }
-    package let device: CoreDeviceDevice
+    package let device: CoreDeviceInventoryRecord
     package let session: RemoteDeviceScreenSession
     package var onClose: (() -> Void)?
     package var onChange: (() -> Void)?
@@ -114,7 +114,7 @@ package final class RemoteDeviceWindowController: NSWindowController, NSWindowDe
     private let presentCompactWindow: @MainActor (NSWindow) -> Void
 
     package init(
-        device: CoreDeviceDevice, session: RemoteDeviceScreenSession? = nil, preparedWindow: NSWindow? = nil,
+        device: CoreDeviceInventoryRecord, session: RemoteDeviceScreenSession? = nil, preparedWindow: NSWindow? = nil,
          writeImage: @escaping @MainActor (CGImage, URL) async throws -> Void = { image, destination in
              try await RemoteDeviceWindowController.writeScreenshot(image, to: destination)
          },

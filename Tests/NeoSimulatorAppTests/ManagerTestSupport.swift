@@ -85,7 +85,7 @@ actor ManagerModelSource: SimulatorManagerSource {
     nonisolated let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private var devices: [InventoryDevice]
-    private var coreDeviceSimulatorMetadata: [String: CoreDeviceDevice]?
+    private var coreDeviceSimulatorMetadata: [String: CoreDeviceInventoryRecord]?
     private(set) var coreDeviceInventoryReadCount = 0
     private(set) var simulatorInventoryReadCount = 0
     private var inspectorResponse: String?
@@ -151,7 +151,7 @@ actor ManagerModelSource: SimulatorManagerSource {
         return [SimulatorXcode(url: URL(fileURLWithPath: "/Applications/Test Xcode.app"), version: "27.1", name: "Test Xcode")]
     }
     func setDevices(_ devices: [InventoryDevice]) { self.devices = devices }
-    func setCoreDeviceSimulatorMetadata(_ metadata: [String: CoreDeviceDevice]) { coreDeviceSimulatorMetadata = metadata }
+    func setCoreDeviceSimulatorMetadata(_ metadata: [String: CoreDeviceInventoryRecord]) { coreDeviceSimulatorMetadata = metadata }
     private nonisolated let reads = CommandReads()
     private var heldRead: (command: SystemCommand, inventorySource: DeviceInventorySource)?
     nonisolated func stopReads() { reads.stop() }

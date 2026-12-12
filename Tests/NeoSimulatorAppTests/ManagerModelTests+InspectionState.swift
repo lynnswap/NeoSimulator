@@ -117,7 +117,7 @@ extension ManagerModelTests {
     }
 
     @Test func aSimulatorsFailedInfoReadAddsWhatItsInventoryKnowsToWhatItKnew() async throws {
-        let record = CoreDeviceDevice(identifier: "SIM", udid: "same-udid", reality: "simulated", reportedName: "Test Phone",
+        let record = CoreDeviceInventoryRecord(identifier: "SIM", udid: "same-udid", reality: "simulated", reportedName: "Test Phone",
             connectionState: "connected")
         guard case .simulator(let phone) = simulator() else { throw ManagerModelSource.Failure.unavailable }
         let device = InventoryDevice.simulator(phone.inventoryCopy(ownerXcodeURL: nil, coreDevice: record))
@@ -364,7 +364,7 @@ extension ManagerModelTests {
 
     @Test func screenDropsInstallWithTheInspectorInstallerOfTheirDevice() async throws {
         func device(_ name: String, features: Set<String>) -> InventoryDevice {
-            .remote(CoreDeviceDevice(identifier: name, udid: nil, reality: "physical", name: name, reportedName: name,
+            .remote(CoreDeviceInventoryRecord(identifier: name, udid: nil, reality: "physical", reportedName: name,
                 modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
                 connectionState: "connected", pairingState: "paired", transportType: nil, bootState: "booted", preparednessState: nil,
                 capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 }), lastConnectedAt: nil, visibilityClass: nil))
@@ -604,7 +604,7 @@ extension ManagerModelTests {
 
     @Test func connectingAScreenReplacesItsFailedPostureOwnerAfterDrainingIt() async throws {
         let features = DevicePosturePayload.features
-        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote-command", reality: "physical",
+        let device = InventoryDevice.remote(CoreDeviceInventoryRecord(identifier: "remote-command", reality: "physical",
             reportedName: "Duo", connectionState: "connected", capabilities: features))
         let postures = ManagerPostureConnections()
         var events = postures.events.stream.makeAsyncIterator()
@@ -696,7 +696,7 @@ extension ManagerModelTests {
 
     @Test func aRemoteScreenUsesItsCommandIdentityAndClosingDuringManagementPreventsResubscription() async throws {
         let features = DevicePosturePayload.features.union(["com.apple.coredevice.feature.rebootdevice"])
-        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "coredevice-command-id", udid: "different-hardware-udid",
+        let device = InventoryDevice.remote(CoreDeviceInventoryRecord(identifier: "coredevice-command-id", udid: "different-hardware-udid",
             reality: "physical", reportedName: "Remote Duo", connectionState: "connected", capabilities: features))
         let source = ManagerModelSource(devices: [device])
         let postures = ManagerPostureConnections()
@@ -975,7 +975,7 @@ extension ManagerModelTests {
     @Test func aHeldCloseOfOneDeviceHoldsOnlyThatDevicesWork() async throws {
         let first = simulator(deviceSet: "/first")
         let second = simulator(deviceSet: "/second")
-        let remote = InventoryDevice.remote(CoreDeviceDevice(identifier: "remote", reality: "physical",
+        let remote = InventoryDevice.remote(CoreDeviceInventoryRecord(identifier: "remote", reality: "physical",
             reportedName: "Remote", connectionState: "connected", capabilities: ["com.apple.coredevice.feature.viewdevicescreen"]))
         let source = ManagerModelSource(devices: [first, second, remote], holdsManagement: true)
         var events = source.events.makeAsyncIterator()
@@ -1197,7 +1197,7 @@ extension ManagerModelTests {
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func retiringAnOpenPublishesRefreshRequestsDeferredWhileBusy(_ cancelled: Bool) async throws {
         func remote(_ name: String) throws -> InventoryDevice {
-            .remote(CoreDeviceDevice(identifier: "remote", reality: "physical", reportedName: name))
+            .remote(CoreDeviceInventoryRecord(identifier: "remote", reality: "physical", reportedName: name))
         }
         let device = simulator()
         let next = simulator(deviceSet: "/next-set")
@@ -1320,7 +1320,7 @@ extension ManagerModelTests {
         #expect(!manager.registry.isReadingInventory(.coreDevice))
         let quitting = Task.immediate { try await manager.quitRenderer(keepingDevicesRunning: false) }
 
-        let record = CoreDeviceDevice(identifier: "core-record", udid: "same-udid", reality: "simulated", capabilities: [])
+        let record = CoreDeviceInventoryRecord(identifier: "core-record", udid: "same-udid", reality: "simulated", capabilities: [])
         let snapshot = LiveDeviceInventory.coreDeviceInventory([record])
         await source.setCoreDeviceSimulatorMetadata(["same-udid": record])
         await manager.refreshRemoteInventory(snapshot: snapshot)

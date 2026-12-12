@@ -25,7 +25,7 @@ import XPC
 extension SimulatorHostTests {
     @Test func remoteKeyboardForwardsJISLanguageKeysAndTheirReleases() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         transport.inputCapabilities = [.keyboard]
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
@@ -53,7 +53,7 @@ extension SimulatorHostTests {
 
     @Test func remoteKeyboardReleasesTheModifiersThatAChangeNamingNoKeyNoLongerCarries() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         transport.inputCapabilities = [.keyboard]
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
@@ -83,7 +83,7 @@ extension SimulatorHostTests {
 
     @Test func remoteScreenForwardsScrollingWithoutLimitingItToTheTouchscreenEdges() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         transport.inputCapabilities = [.digitizer, .gesture]
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
@@ -145,7 +145,7 @@ extension SimulatorHostTests {
 
     @Test func aTrackpadPinchOverTheRemoteScreenPinchesTheDeviceUntilItEndsOrTheScreenLosesInput() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         transport.inputCapabilities = [.digitizer, .gesture]
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
@@ -203,7 +203,7 @@ extension SimulatorHostTests {
 
     @Test func mouseMovementsOverTheRemoteScreenMoveItsPointerOrThePointerWhereItsPinchesHappen() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
         try await session.start()
@@ -298,7 +298,7 @@ extension SimulatorHostTests {
     @Test(arguments: ["search", "screen-to-search", "screen"])
     func remoteAppResizeRestoresOnlyUnchangedScreenFocus(_ focus: String) async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let resize = TestAppResizeTransport()
         let primary = TestRemoteScreenTransport(), dedicated = TestRemoteScreenTransport()
         primary.nativeInputView = InputView()
@@ -338,7 +338,7 @@ extension SimulatorHostTests {
 
     @Test func remoteControlsReturnFromAnAccessoryToTheSameCompactScreen() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
         let controller = RemoteDeviceWindowController(device: device, session: session, presentCompactWindow: { _ in })
@@ -374,7 +374,7 @@ extension SimulatorHostTests {
 
     @Test func remoteScreenTakesDroppedAppBundlesAcrossMovesAndReconnects() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         var connections = 0
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in
@@ -430,7 +430,7 @@ extension SimulatorHostTests {
     /// DeviceKit's device view of a folding device brings the rotation and posture controls of its action bar.
     @Test func aRemoteScreenOffersThePoseControlsOfItsConnectedTransport() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         let poses = NativeDevicePoseControls { _ in }
         transport.nativePoseControls = poses
@@ -448,7 +448,7 @@ extension SimulatorHostTests {
 
     @Test func stopAllPreservesRemoteCancellationAndCanRetry() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         let session = RemoteDeviceScreenSession(device: device) { _, _, _ in transport }
         try await session.start()
@@ -466,7 +466,7 @@ extension SimulatorHostTests {
 
     @Test func remoteCaptureSourceChoiceWaitsForTheCurrentConnectionToEnd() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let suite = "NeoSimulatorTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -504,7 +504,7 @@ extension SimulatorHostTests {
 
     @Test func anUnavailableRemoteScreenShowsItsFailureOnceAndRetriesFromTheScreen() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let failure = RemoteScreenCaptureSourceError(reason: .disconnected)
         let transport = TestRemoteScreenTransport()
         var connections = 0
@@ -534,7 +534,7 @@ extension SimulatorHostTests {
 
     @Test func aFailedRemoteScreenKeepsItsStatusReadableOverTheLastFrame() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let transport = TestRemoteScreenTransport()
         // Like the capture transport's last drawable, a failed connection's last frame stays in the screen.
         let lastFrame = NSImageView(image: NSImage(size: NSSize(width: 4, height: 4), flipped: false) {

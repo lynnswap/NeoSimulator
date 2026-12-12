@@ -457,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    private func openRemoteScreen(_ device: CoreDeviceDevice) async throws {
+    private func openRemoteScreen(_ device: CoreDeviceInventoryRecord) async throws {
         guard let screen = screens.openRemoteScreen(for: device) else { return }
         try await mainWindow?.presentConnectedScreen(screen.id, purpose: .requested)
     }

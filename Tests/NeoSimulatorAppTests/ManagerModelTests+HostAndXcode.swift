@@ -69,8 +69,8 @@ extension ManagerModelTests {
     @Test func quittingStopsTheAcceptedMoveAndWaitsForIt() async throws {
         _ = NSApplication.shared
         let devices = [
-            CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A"),
-            CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "B")
+            CoreDeviceInventoryRecord(identifier: "A", reality: "physical", reportedName: "A"),
+            CoreDeviceInventoryRecord(identifier: "B", reality: "physical", reportedName: "B")
         ]
         let a = try #require(devices.first), b = try #require(devices.last)
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: devices.map(InventoryDevice.remote)))

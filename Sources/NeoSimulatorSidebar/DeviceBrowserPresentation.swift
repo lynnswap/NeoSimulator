@@ -1,3 +1,4 @@
+import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 import NeoSimulatorHostSupport
 import Foundation
@@ -136,7 +137,7 @@ struct DeviceBrowserPresentation {
         }
     }
 
-    private static func coreDevice(_ device: InventoryDevice) -> CoreDeviceDevice? {
+    private static func coreDevice(_ device: InventoryDevice) -> CoreDeviceInventoryRecord? {
         switch device {
         case .simulator(let simulator): simulator.coreDevice
         case .remote(let remote): remote

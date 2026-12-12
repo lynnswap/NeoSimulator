@@ -32,7 +32,7 @@ public final class DeviceRegistry {
         var snapshot: DeviceInventorySnapshot?
     }
     @ObservationIgnored private var reads: [DeviceInventorySource: (running: InventoryRead, queued: InventoryRead?)] = [:]
-    @ObservationIgnored private var simulatorMetadata: [String: CoreDeviceDevice]?
+    @ObservationIgnored private var simulatorMetadata: [String: CoreDeviceInventoryRecord]?
     /// The devices that a screen connected to after the running simulator read began.
     @ObservationIgnored private var connectedDuringRead: Set<DeviceInventoryID> = []
 
