@@ -45,7 +45,7 @@ package final class SimulatorGuestSettings {
     private static let colorFilterMinimumVersion: UInt32 = 27 << 16
 
     package static func colorFilter(runtimeVersion: UInt32,
-                                   read: () async throws -> DeviceInspectorValue?) async throws -> SimulatorDeviceSettings {
+                                   read: () async throws -> DeviceInfoValue?) async throws -> SimulatorDeviceSettings {
         var settings = SimulatorDeviceSettings()
         guard runtimeVersion >= colorFilterMinimumVersion else {
             settings.colorFilterRequiredOSVersion = 27
@@ -73,7 +73,7 @@ package final class SimulatorGuestSettings {
                 if !Task.isCancelled { failures.append("\(name): \(error.localizedDescription)") }
             }
         }
-        func get(_ declaration: String) async throws -> DeviceInspectorValue? {
+        func get(_ declaration: String) async throws -> DeviceInfoValue? {
             try await service(device: device).getIfSupported(declaration, runtimeVersion: device.runtimeVersion)
         }
         switch group {
@@ -96,7 +96,7 @@ package final class SimulatorGuestSettings {
                 var supported: [SimulatorLookAndFeel] = []
                 for choice in SimulatorLookAndFeel.allCases {
                     let native = try await service(device: device).namedValue("DeviceLookAndFeel", member: choice.nativeMember)
-                    if values.contains(try DeviceInspectorValue.propertyList(native)) { supported.append(choice) }
+                    if values.contains(try DeviceInfoValue.propertyList(native)) { supported.append(choice) }
                 }
                 return supported
             }, set: { $0.supportedLooksAndFeels = $1 })
@@ -210,5 +210,31 @@ package final class SimulatorGuestSettings {
 private extension SimulatorLookAndFeel {
     var nativeMember: String {
         switch self { case .clear: "clearLiquidGlass"; case .tinted: "tintedLiquidGlass" }
+    }
+}
+
+extension GuestSettingsActions {
+    package func get(_ declaration: String) async throws -> DeviceInfoValue {
+        try JSONDecoder().decode(DeviceInfoValue.self, from: await readJSON(declaration))
+    }
+
+    package func getIfSupported(_ declaration: String, runtimeVersion: UInt32) async throws -> DeviceInfoValue? {
+        guard let data = try await readJSONIfSupported(declaration, runtimeVersion: runtimeVersion) else { return nil }
+        return try JSONDecoder().decode(DeviceInfoValue.self, from: data)
+    }
+
+    /// Applies the filter of a `DeviceColorFilter.FilterType` member, or no filter. The provider rejects intensity for
+    /// grayscale and disabled filters.
+    package func setColorFilter(named member: String?, takesIntensity: Bool, intensity: Double?) async throws {
+        var filter: [String: Any] = ["enabled": member != nil]
+        if let member {
+            filter["filterType"] = try await namedValue("DeviceColorFilter.FilterType", member: member)
+            if takesIntensity {
+                let level = if let intensity { intensity }
+                    else { try await get("GetColorFilterActionDeclaration")["colorFilter"]?["intensity"]?.numeric }
+                if let level { filter["intensity"] = level }
+            }
+        }
+        try await set("SetColorFilterActionDeclaration", input: ["colorFilter": filter])
     }
 }

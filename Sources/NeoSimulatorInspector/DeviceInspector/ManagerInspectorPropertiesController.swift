@@ -1,5 +1,4 @@
 import AppKit
-import NeoSimulatorDeviceIO
 import NeoSimulatorHostSupport
 import NeoSimulatorKit
 
@@ -7,9 +6,9 @@ import NeoSimulatorKit
 final class ManagerInspectorPropertiesController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     private final class Property: NSObject {
         let name: String
-        let value: DeviceInspectorValue
+        let value: DeviceInfoValue
         let children: [Property]
-        init(name: String, value: DeviceInspectorValue) {
+        init(name: String, value: DeviceInfoValue) {
             self.name = name
             self.value = value
             switch value {
@@ -18,7 +17,7 @@ final class ManagerInspectorPropertiesController: NSViewController, NSOutlineVie
             default: children = []
             }
         }
-        static func properties(_ fields: [String: DeviceInspectorValue]) -> [Property] {
+        static func properties(_ fields: [String: DeviceInfoValue]) -> [Property] {
             fields.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { Property(name: $0, value: fields[$0]!) }
         }
         var displayName: String {
@@ -76,7 +75,7 @@ final class ManagerInspectorPropertiesController: NSViewController, NSOutlineVie
         view = scroll
     }
 
-    func setProperties(_ fields: [String: DeviceInspectorValue]) {
+    func setProperties(_ fields: [String: DeviceInfoValue]) {
         _ = view
         properties = Property.properties(fields)
         table.reloadData()

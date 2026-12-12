@@ -934,7 +934,7 @@ struct SimulatorSettingsBackendTests {
     @Test(arguments: [26, 27])
     func colorFilterIsUnavailableWhenTheGuestCanReadButCannotWriteIt(majorVersion: UInt32) async throws {
         var reads = 0
-        let reported: DeviceInspectorValue = .object(["colorFilter": .object(["enabled": .boolean(false)])])
+        let reported: DeviceInfoValue = .object(["colorFilter": .object(["enabled": .boolean(false)])])
         let filter = try await SimulatorGuestSettings.colorFilter(runtimeVersion: majorVersion << 16) {
             reads += 1
             return reported
