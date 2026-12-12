@@ -14,15 +14,9 @@ package struct SimulatorXcode: Sendable, Equatable {
 /// The catalog and destination selected for a simulator creation session.
 package struct SimulatorCreationContext: Sendable {
     package let xcodeURL: URL
-    package let data: Data
+    package let catalog: SimulatorCatalog
     /// A custom simulator set, or `nil` for the default set. Creation and pairing retain this destination.
     package let deviceSetPath: String?
-
-    package init(xcodeURL: URL, data: Data, deviceSetPath: String? = nil) {
-        self.xcodeURL = xcodeURL
-        self.data = data
-        self.deviceSetPath = deviceSetPath
-    }
 }
 
 /// The simulator address and backend selected before presenting its screen.
@@ -310,16 +304,20 @@ package actor SimulatorHostController {
         var seen = Set<URL>()
         var firstFailure: (any Error)?
         for xcode in candidates where seen.insert(xcode.applicationURL).inserted {
+            let data: Data
             do {
                 let output = try await reads.run(SystemCommand(
                     executable: executable, arguments: ["--creation-catalog", "--xcode", xcode.applicationURL.path], policy: .cancellable))
                 guard output.terminationStatus == 0 else { throw HostOperationError.unavailable("creation-catalog", output.stderrText) }
-                return SimulatorCreationContext(xcodeURL: xcode.applicationURL, data: output.stdout, deviceSetPath: deviceSetPath)
+                data = output.stdout
             } catch is CancellationError { throw CancellationError() }
             catch {
                 if firstFailure == nil { firstFailure = error }
                 catalogLogger.warning("Simulator creation catalog unavailable for \(xcode.applicationURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                continue
             }
+            let catalog = try JSONDecoder().decode(SimulatorCatalog.self, from: data)
+            return SimulatorCreationContext(xcodeURL: xcode.applicationURL, catalog: catalog, deviceSetPath: deviceSetPath)
         }
         if let firstFailure { throw firstFailure }
         throw HostOperationError.unavailable("creation-catalog", "No compatible simulator creation catalog is available.")

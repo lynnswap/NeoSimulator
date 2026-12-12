@@ -569,9 +569,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             context = try await model.creationCatalog()
             existingDevice = nil
         }
-        let snapshot = try await SimulatorCatalog.Snapshot.decode(context.data)
         try Task.checkCancellation()
-        return NewSimulatorModel(catalog: snapshot.catalog(), pairingWith: existingDevice,
+        return NewSimulatorModel(catalog: context.catalog, pairingWith: existingDevice,
             create: { [model] name, type, runtime in
                 try await model.createSimulator(named: name, deviceType: type, runtime: runtime, context: context)
             }, pair: { [model] watch, phone in

@@ -298,7 +298,7 @@ struct SimulatorHostTests {
         }
     }
 
-    func pairingCatalog(_ pairings: PairingChecks? = nil) -> SimulatorCatalog {
+    func pairingCatalog() -> SimulatorCatalog {
         SimulatorCatalog(
             deviceTypes: [.init(identifier: "phone", name: "iPhone A", productFamily: 1),
                           .init(identifier: "incompatible-phone", name: "iPhone Incompatible", productFamily: 1),
@@ -311,8 +311,7 @@ struct SimulatorHostTests {
                        .init(identifier: "new", name: "watchOS 27.0"), .init(identifier: "tv", name: "tvOS 27.0")],
             supportedDeviceTypes: ["ios": ["phone", "incompatible-phone", "pad"], "old": ["w3"], "new": ["w1", "w2"]],
             canPair: { watchType, watchRuntime, phoneType, phoneRuntime in
-                pairings?.entries.append([watchType, watchRuntime, phoneType, phoneRuntime].joined(separator: " "))
-                return watchType == "w1" && watchRuntime == "new" && phoneType == "phone" && phoneRuntime == "ios"
+                watchType == "w1" && watchRuntime == "new" && phoneType == "phone" && phoneRuntime == "ios"
             })
     }
 

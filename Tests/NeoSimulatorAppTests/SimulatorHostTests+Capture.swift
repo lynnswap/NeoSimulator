@@ -610,11 +610,10 @@ extension SimulatorHostTests {
         let devices = try await set.refresh()
         #expect(set.devices.map(\.identifier) == devices.map(\.identifier))
         let catalog = try await set.readCatalog()
-        let lookup = catalog.catalog()
         for pairing in catalog.pairings.prefix(1) {
-            #expect(lookup.canPair(pairing.watchType, pairing.watchRuntime, pairing.phoneType, pairing.phoneRuntime))
+            #expect(catalog.canPair(pairing.watchType, pairing.watchRuntime, pairing.phoneType, pairing.phoneRuntime))
         }
-        #expect(!lookup.canPair("no watch", "no runtime", "no phone", "no runtime"))
+        #expect(!catalog.canPair("no watch", "no runtime", "no phone", "no runtime"))
     }
 
     @Test func recordingsAreAnnouncedAsInSimulatorApp() async throws {

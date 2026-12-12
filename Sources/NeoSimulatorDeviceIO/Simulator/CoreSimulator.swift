@@ -1308,7 +1308,7 @@ package final class SimulatorDeviceSet {
     }
 
     /// The creation catalog with every pairing CoreSimulator accepts, which it validates on the same worker.
-    package func readCatalog() async throws -> SimulatorCatalog.Snapshot {
+    package func readCatalog() async throws -> SimulatorCatalog {
         try await channel.read("read the creation catalog", limit: DeviceOperationLimit.deviceSet) { [native] in
             try native.readCatalog()
         }
@@ -1543,7 +1543,7 @@ private final class NativeDeviceSet: @unchecked Sendable {
         return SimulatorInventorySnapshot(devices: devices, pairs: pairs)
     }
 
-    func readCatalog() throws -> SimulatorCatalog.Snapshot {
+    func readCatalog() throws -> SimulatorCatalog {
         let context = try open().context
         var deviceTypes: [(object: AnyObject, type: SimulatorCatalog.DeviceType)] = []
         for object in try unsafe interface.supportedDeviceTypes.unsafeInvoke(on: context) {
@@ -1571,8 +1571,8 @@ private final class NativeDeviceSet: @unchecked Sendable {
             }.map(\.type.identifier))
         }
         let typeObjects = Dictionary(deviceTypes.map { ($0.type.identifier, $0.object) }) { first, _ in first }
-        return SimulatorCatalog.Snapshot(deviceTypes: deviceTypes.map(\.type), runtimes: runtimes,
-                                         supportedDeviceTypes: supported) { watchType, watchRuntime, phoneType, phoneRuntime in
+        return SimulatorCatalog(deviceTypes: deviceTypes.map(\.type), runtimes: runtimes,
+                                supportedDeviceTypes: supported) { watchType, watchRuntime, phoneType, phoneRuntime in
             guard let watchType = typeObjects[watchType], let watchRuntime = runtimeObjects[watchRuntime],
                   let phoneType = typeObjects[phoneType], let phoneRuntime = runtimeObjects[phoneRuntime] else {
                 return false

@@ -103,12 +103,6 @@ final class ChangeLog {
     var onMainThread: [Bool] = []
 }
 
-/// Entries use "watch-type watch-runtime phone-type phone-runtime".
-@MainActor
-final class PairingChecks {
-    var entries: [String] = []
-}
-
 struct ButtonFace: Equatable {
     var symbol: String?
     var imageDescription: String?
@@ -1122,12 +1116,6 @@ final class TestPasteboardTransport: PasteboardTransport {
         for try await _ in end {}
         try Task.checkCancellation()
     }
-}
-
-@MainActor
-func snapshot(of catalog: SimulatorCatalog) -> SimulatorCatalog.Snapshot {
-    SimulatorCatalog.Snapshot(deviceTypes: catalog.deviceTypes, runtimes: catalog.runtimes,
-                              supportedDeviceTypes: catalog.supportedDeviceTypes) { catalog.canPair($0, $1, $2, $3) }
 }
 
 @MainActor
