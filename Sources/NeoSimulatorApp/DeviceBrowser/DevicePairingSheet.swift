@@ -17,7 +17,7 @@ final class DevicePairingSheet: NSObject {
     private var parentCloseObserver: (any NSObjectProtocol)?
 
     static func pair(
-        _ device: CoreDeviceDevice, in window: NSWindow,
+        _ device: CoreDeviceInventoryRecord, in window: NSWindow,
         using pair: @escaping @MainActor (String, @escaping CoreDeviceHostPairing.PINPrompt) async throws -> Void = {
             try await CoreDeviceHostPairing.pair(identifier: $0, enteringPINUsing: $1)
         }

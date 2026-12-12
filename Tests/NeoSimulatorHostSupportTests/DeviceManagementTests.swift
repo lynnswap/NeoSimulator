@@ -763,8 +763,8 @@ struct DeviceManagementTests {
 
     private static func remote(identifier: String, reality: String, features: [String] = [
         "com.apple.coredevice.feature.renamedevice", "com.apple.coredevice.feature.unpairdevice"
-    ]) throws -> CoreDeviceDevice {
-        CoreDeviceDevice(identifier: identifier, udid: "hardware-udid", reality: reality, reportedName: "Synthetic Device",
+    ]) throws -> CoreDeviceInventoryRecord {
+        CoreDeviceInventoryRecord(identifier: identifier, udid: "hardware-udid", reality: reality, reportedName: "Synthetic Device",
             connectionState: "connected", pairingState: "paired", capabilities: Set(features))
     }
 }

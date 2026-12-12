@@ -404,7 +404,7 @@ import Testing
         return DeviceInspector(device: .simulator(item), simulatorXcodeURL: xcode, transport: transport)
     }
     private static func remote(transport: DeviceInspectorTransport) throws -> DeviceInspector {
-        let device = CoreDeviceDevice(identifier: "core-command-id", udid: "hardware-udid", reality: "physical",
+        let device = CoreDeviceInventoryRecord(identifier: "core-command-id", udid: "hardware-udid", reality: "physical",
             reportedName: "Remote Phone", connectionState: "connected")
         return DeviceInspector(device: .remote(device), simulatorXcodeURL: nil, transport: transport)
     }

@@ -188,8 +188,8 @@ package final class SimulatorManagerModel {
     @ObservationIgnored package var onError: ((any Error) -> Void)?
     @ObservationIgnored package var onDeviceOpenRequested: ((DeviceInventoryID) -> Void)?
     @ObservationIgnored package var onScreenOpenFailure: ((DeviceInventoryID, any Error) -> Void)?
-    @ObservationIgnored package var onOpenRemoteDevice: ((CoreDeviceDevice) async throws -> Void)?
-    @ObservationIgnored package var onStopRemoteDevice: ((CoreDeviceDevice) async throws -> Void)?
+    @ObservationIgnored package var onOpenRemoteDevice: ((CoreDeviceInventoryRecord) async throws -> Void)?
+    @ObservationIgnored package var onStopRemoteDevice: ((CoreDeviceInventoryRecord) async throws -> Void)?
     @ObservationIgnored package var requestHostPreferenceAccess: (() async throws -> Void)?
     @ObservationIgnored package var retryDeviceObservation: (@MainActor () async -> Void)?
     @ObservationIgnored package var beforeStoppingScreens: (() async throws -> Void)?

@@ -247,9 +247,9 @@ extension ManagerModelTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         func devices(firstDate: Double = 100, firstConnection: String = "connected") throws -> [InventoryDevice] {
             [
-                CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "Alpha", connectionState: firstConnection,
+                CoreDeviceInventoryRecord(identifier: "A", reality: "physical", reportedName: "Alpha", connectionState: firstConnection,
                     capabilities: ["com.apple.coredevice.feature.viewdevicescreen"], lastConnectedAt: Date(timeIntervalSinceReferenceDate: firstDate)),
-                CoreDeviceDevice(identifier: "B", reality: "physical", reportedName: "Beta", connectionState: "connected",
+                CoreDeviceInventoryRecord(identifier: "B", reality: "physical", reportedName: "Beta", connectionState: "connected",
                     lastConnectedAt: Date(timeIntervalSinceReferenceDate: 200_000)),
             ].map(InventoryDevice.remote)
         }

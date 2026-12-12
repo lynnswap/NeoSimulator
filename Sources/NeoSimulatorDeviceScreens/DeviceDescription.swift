@@ -1,5 +1,6 @@
 import Foundation
 import NeoSimulatorHostSupport
+import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 import NeoSimulatorManager
 

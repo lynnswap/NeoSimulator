@@ -1,6 +1,7 @@
 import Foundation
 import MachO.dyld.utils
 import NeoSimulatorHostSupport
+import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 
 /// Presents known device information without replacing the inventory or inspector state.
@@ -56,7 +57,7 @@ struct DeviceInformation: Equatable {
             guard let value, !value.isEmpty else { return }
             values.append(Field(id: [id], title: title, value: value, group: group))
         }
-        let remote: CoreDeviceDevice?
+        let remote: CoreDeviceInventoryRecord?
         if case .remote(let value) = device { remote = value } else { remote = nil }
         let name = string(["name"]) ?? string(["state", "name"]) ?? device.name
         let os: String?

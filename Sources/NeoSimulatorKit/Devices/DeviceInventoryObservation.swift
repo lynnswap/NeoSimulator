@@ -72,7 +72,7 @@ package final class DeviceInventoryObservation {
         let member: CoreDeviceInventoryMember
         let generation: UUID
         let task: Task<Void, Never>
-        var record: CoreDeviceDevice
+        var record: CoreDeviceInventoryRecord
     }
 
     private static var ended: DeviceIOError {
@@ -104,7 +104,7 @@ package final class DeviceInventoryObservation {
                     for subscription in retired.values { await subscription.task.value }
                     for (identifier, member) in members where subscriptions[identifier] == nil {
                         try Task.checkCancellation()
-                        let record = CoreDeviceDevice(try member.read())
+                        let record = try member.read()
                         let generation = UUID()
                         let task = Task {
                             let failure: any Error
@@ -122,7 +122,7 @@ package final class DeviceInventoryObservation {
                     // A queued event can belong to a device instance that has already been replaced.
                     guard let subscription = subscriptions[identifier], subscription.generation == generation else { continue }
                     if let failure { throw failure }
-                    let record = CoreDeviceDevice(try subscription.member.read())
+                    let record = try subscription.member.read()
                     guard record != subscription.record else { continue }
                     subscriptions[identifier]?.record = record
                 }

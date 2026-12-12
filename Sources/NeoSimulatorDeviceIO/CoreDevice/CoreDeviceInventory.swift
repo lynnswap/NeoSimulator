@@ -130,9 +130,9 @@ package enum CoreDeviceInventory {
             let modelIdentifier = try unsafe product.unsafeInvoke(on: info)
             let rawFidelity = try readFidelity?(info)
                 ?? (try unsafe readReality.unsafeInvoke(on: info).map { try unsafe realityRaw.unsafeInvoke(on: $0) })
-            let buildUpdate = try unsafe readBuildUpdate.unsafeInvoke(on: info).map { update in
+            let buildUpdate = try unsafe readBuildUpdate.unsafeInvoke(on: info).flatMap { update in
                 let revision = try unsafe buildRevision.unsafeInvoke(on: update)
-                return CoreDeviceInventoryRecord.BuildUpdate(
+                return CoreDeviceBuildUpdate(
                     trainProgram: try unsafe buildTrain.unsafeInvoke(on: update).map { try unsafe trainRaw.unsafeInvoke(on: $0) },
                     revisionComponents: try unsafe versionComponents.unsafeInvoke(on: revision),
                     revisionExtraString: try unsafe versionExtra.unsafeInvoke(on: revision).map { try unsafe extraText.unsafeInvoke(on: $0) },

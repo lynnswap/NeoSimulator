@@ -25,7 +25,7 @@ import XPC
 extension SimulatorHostTests {
     @Test func remoteWindowCoalescesLayoutSizesWithoutBlockingHID() async throws {
         _ = NSApplication.shared
-        let device = CoreDeviceDevice(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")
         let resize = TestAppResizeTransport()
         let primary = TestRemoteScreenTransport(), dedicated = TestRemoteScreenTransport()
         let session = RemoteDeviceScreenSession(device: device, makeResizeTransport: { _ in resize }) { _, _, target in

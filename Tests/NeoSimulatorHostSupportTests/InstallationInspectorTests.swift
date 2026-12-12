@@ -955,7 +955,7 @@ struct SimulatorSettingsBackendTests {
     }
 
     private func remote(_ reality: String, features: [String], connection: String = "connected") throws -> InventoryDevice {
-        .remote(CoreDeviceDevice(identifier: "core-device", udid: "hardware-udid", reality: reality,
+        .remote(CoreDeviceInventoryRecord(identifier: "core-device", udid: "hardware-udid", reality: reality,
             reportedName: "Fixture Device", connectionState: connection,
             capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 })))
     }

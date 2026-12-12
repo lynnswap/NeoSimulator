@@ -1,9 +1,30 @@
 import NeoSimulatorDeviceIO
 import Foundation
 
+extension CoreDeviceInventoryRecord {
+    package var kind: DeviceInventoryKind {
+        switch reality {
+        case "simulated": .simulator
+        case "physical": .physical
+        case "virtual": .virtualMachine
+        default: .other(reality)
+        }
+    }
+
+    package var name: String { reportedName ?? modelName ?? modelIdentifier ?? identifier }
+
+    /// CoreDevice also exposes this capability before an unpaired device reports its hardware classification.
+    package var needsHostPairing: Bool {
+        pairingState != "paired" && capabilities.contains("com.apple.coredevice.feature.inititatepairing")
+    }
+
+    /// A disconnected but discoverable device can expose the explicit connect operation.
+    package var isAvailable: Bool { connectionState == "connected" || connectionState == "disconnected" }
+}
+
 package enum InventoryDevice: Equatable, Sendable, Identifiable {
     case simulator(SimulatorHostDevice)
-    case remote(CoreDeviceDevice)
+    case remote(CoreDeviceInventoryRecord)
 
     package var id: DeviceInventoryID {
         switch self {
@@ -111,11 +132,11 @@ package struct DeviceInventorySnapshot: Sendable {
     /// The catalogs that listed each device. A simulator can be listed by several Xcodes.
     package let sources: [DeviceInventoryID: Set<DeviceInventoryIssue.Source>]
     /// CoreDevice's default-set simulator metadata, when CoreDevice was successfully read.
-    package let simulatorMetadata: [String: CoreDeviceDevice]?
+    package let simulatorMetadata: [String: CoreDeviceInventoryRecord]?
 
     package init(devices: [InventoryDevice], issues: [DeviceInventoryIssue],
                  sources: [DeviceInventoryID: Set<DeviceInventoryIssue.Source>] = [:],
-                 simulatorMetadata: [String: CoreDeviceDevice]? = nil) {
+                 simulatorMetadata: [String: CoreDeviceInventoryRecord]? = nil) {
         self.devices = devices
         self.issues = issues
         self.sources = sources
@@ -175,7 +196,7 @@ package enum LiveDeviceInventory {
 
     @MainActor
     package static func readCoreDeviceInventory(
-        _ read: @MainActor () async throws -> [CoreDeviceDevice] = { try await CoreDeviceInventory.read().map(CoreDeviceDevice.init) }
+        _ read: @MainActor () async throws -> [CoreDeviceInventoryRecord] = { try await CoreDeviceInventory.read() }
     ) async throws -> DeviceInventorySnapshot {
         do {
             let records = try await read()
@@ -189,7 +210,7 @@ package enum LiveDeviceInventory {
         }
     }
 
-    static func coreDeviceInventory(_ records: [CoreDeviceDevice]) -> DeviceInventorySnapshot {
+    static func coreDeviceInventory(_ records: [CoreDeviceInventoryRecord]) -> DeviceInventorySnapshot {
         let metadata = Dictionary(records.filter { $0.kind == .simulator }.map { ($0.udid ?? $0.identifier, $0) },
                                   uniquingKeysWith: { first, _ in first })
         let devices = records.filter { $0.kind != .simulator }.map(InventoryDevice.remote)
@@ -293,17 +314,17 @@ package struct SimulatorInventoryReader {
 
 extension SimulatorHostDevice {
     package func inventoryCopy(ownerXcodeURL: URL?, capabilities: Set<String>? = nil,
-                               coreDevice: CoreDeviceDevice? = nil, state: String? = nil, lastBootDate: Date? = nil) -> Self {
-        Self(identifier: identifier, name: name, descriptiveName: descriptiveName, runtimeIdentifier: runtimeIdentifier,
-             runtimeName: runtimeName, productFamily: productFamily, state: state ?? self.state, ownerXcodeURL: ownerXcodeURL,
-             catalogXcodeURL: catalogXcodeURL, deviceSetPath: deviceSetPath, modelIdentifier: modelIdentifier, deviceTypeIdentifier: deviceTypeIdentifier,
-             isAvailable: isAvailable,
-             lastUsedAt: lastUsedAt, lastBootDate: lastBootDate ?? self.lastBootDate, createdAt: createdAt,
-             capabilities: capabilities ?? simulatorCapabilities, pairIdentifiers: pairIdentifiers,
-             activePairedDeviceID: activePairedDeviceID, coreDevice: coreDevice ?? self.coreDevice)
+                               coreDevice: CoreDeviceInventoryRecord? = nil, state: String? = nil, lastBootDate: Date? = nil) -> Self {
+        var device = self
+        device.ownerXcodeURL = ownerXcodeURL
+        if let capabilities { device.simulatorCapabilities = capabilities }
+        if let coreDevice { device.coreDevice = coreDevice }
+        if let state { device.state = state }
+        if let lastBootDate { device.lastBootDate = lastBootDate }
+        return device
     }
 
-    package func withCoreDevice(_ record: CoreDeviceDevice?) -> Self {
+    package func withCoreDevice(_ record: CoreDeviceInventoryRecord?) -> Self {
         var device = self
         device.coreDevice = record
         return device
@@ -325,8 +346,8 @@ package struct SimulatorHostDevice: Sendable, Equatable {
     package let runtimeIdentifier: String
     package let runtimeName: String
     package let productFamily: String
-    package let state: String
-    package let ownerXcodeURL: URL?
+    package private(set) var state: String
+    package private(set) var ownerXcodeURL: URL?
     /// The Xcode whose catalog listed this entry as available during an inventory read, if any.
     /// It records where the entry came from; `ownerXcodeURL` remains the renderer that owns the device.
     package let catalogXcodeURL: URL?
@@ -337,18 +358,18 @@ package struct SimulatorHostDevice: Sendable, Equatable {
     package let isAvailable: Bool
     package let lastUsedAt: Date?
     /// CoreSimulator's boot identity, independent of the last time the device was used.
-    package let lastBootDate: Date?
+    package private(set) var lastBootDate: Date?
     /// Creation date of the simulator's device directory, when available.
     package let createdAt: Date?
-    private let simulatorCapabilities: Set<String>
+    private var simulatorCapabilities: Set<String>
     package var capabilities: Set<String> { coreDevice?.capabilities ?? simulatorCapabilities }
     package let pairIdentifiers: Set<String>
     /// The active companion in the same simulator device set, when the catalog identifies one.
     package let activePairedDeviceID: DeviceInventoryID?
     /// CoreDevice's matching default-set record, including host connection information.
-    package private(set) var coreDevice: CoreDeviceDevice?
+    package private(set) var coreDevice: CoreDeviceInventoryRecord?
 
-    package init(identifier: String, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, productFamily: String, state: String, ownerXcodeURL: URL? = nil, catalogXcodeURL: URL? = nil, deviceSetPath: String? = nil, modelIdentifier: String? = nil, deviceTypeIdentifier: String? = nil, isAvailable: Bool = true, lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil, capabilities: Set<String> = [], pairIdentifiers: Set<String> = [], activePairedDeviceID: DeviceInventoryID? = nil, coreDevice: CoreDeviceDevice? = nil) {
+    package init(identifier: String, name: String, descriptiveName: String, runtimeIdentifier: String, runtimeName: String, productFamily: String, state: String, ownerXcodeURL: URL? = nil, catalogXcodeURL: URL? = nil, deviceSetPath: String? = nil, modelIdentifier: String? = nil, deviceTypeIdentifier: String? = nil, isAvailable: Bool = true, lastUsedAt: Date? = nil, lastBootDate: Date? = nil, createdAt: Date? = nil, capabilities: Set<String> = [], pairIdentifiers: Set<String> = [], activePairedDeviceID: DeviceInventoryID? = nil, coreDevice: CoreDeviceInventoryRecord? = nil) {
         self.identifier = identifier
         self.name = name
         self.descriptiveName = descriptiveName

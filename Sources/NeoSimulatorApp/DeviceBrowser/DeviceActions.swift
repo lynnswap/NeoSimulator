@@ -61,7 +61,7 @@ final class DeviceActions: NSObject {
         weak var window: NSWindow?
     }
 
-    var pairRemoteDevice: (CoreDeviceDevice, NSWindow) async throws -> Void = {
+    var pairRemoteDevice: (CoreDeviceInventoryRecord, NSWindow) async throws -> Void = {
         try await DevicePairingSheet.pair($0, in: $1)
     }
 

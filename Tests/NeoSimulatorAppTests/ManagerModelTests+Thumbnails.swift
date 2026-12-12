@@ -145,7 +145,7 @@ extension ManagerModelTests {
 
     @Test func previewViewScreenOpensTheSelectedDevice() async throws {
         _ = NSApplication.shared
-        let devices = [CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected",
+        let devices = [CoreDeviceInventoryRecord(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected",
             capabilities: ["com.apple.coredevice.feature.viewdevicescreen"])]
         let source = ManagerModelSource(devices: devices.map(InventoryDevice.remote))
         let model = SimulatorManagerModel(source: source)

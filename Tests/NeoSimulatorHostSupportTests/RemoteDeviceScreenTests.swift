@@ -3231,8 +3231,8 @@ struct RemoteDeviceScreenTests {
         }
     }
 
-    private func device(identifier: String = "command-identifier") throws -> CoreDeviceDevice {
-        return CoreDeviceDevice(identifier: identifier, udid: "hardware-identifier", reality: "physical",
+    private func device(identifier: String = "command-identifier") throws -> CoreDeviceInventoryRecord {
+        return CoreDeviceInventoryRecord(identifier: identifier, udid: "hardware-identifier", reality: "physical",
             reportedName: "Fixture Device", connectionState: "connected")
     }
 }

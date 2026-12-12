@@ -1,5 +1,6 @@
 import AppKit
 import NeoSimulatorHostSupport
+import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 import NeoSimulatorPresentationAdapters
 import NeoSimulatorUI
@@ -82,7 +83,7 @@ package final class DeviceScreen {
 
     private func screenshotTarget(for inventory: InventoryDevice?) -> NativeScreenshotControls.Target? {
         guard canControlDevice else { return nil }
-        let record: CoreDeviceDevice
+        let record: CoreDeviceInventoryRecord
         let display: NativeScreenshotControls.Target.Display
         switch (observedController, inventory) {
         case (.simulator(let controller), .simulator(let simulator)):

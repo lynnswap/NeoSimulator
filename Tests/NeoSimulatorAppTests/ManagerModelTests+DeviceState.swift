@@ -184,7 +184,7 @@ extension ManagerModelTests {
         let defaultDevice = simulator(name: "Default", lastUsedAt: Date(timeIntervalSinceReferenceDate: 200))
         let customDevice = simulator(deviceSet: "/tmp/sidebar-custom-set", name: "Custom", lastUsedAt: Date(timeIntervalSinceReferenceDate: 300))
         let newDevice = simulator(deviceSet: "/tmp/sidebar-new-set", name: "New", createdAt: Date(timeIntervalSinceReferenceDate: 400))
-        let records = [CoreDeviceDevice(identifier: "core-record", udid: "same-udid", reality: "simulated",
+        let records = [CoreDeviceInventoryRecord(identifier: "core-record", udid: "same-udid", reality: "simulated",
             reportedName: "Default", connectionState: "unavailable",
             lastConnectedAt: Date(timeIntervalSinceReferenceDate: 100))]
         let simulators = DeviceInventorySnapshot(devices: [defaultDevice, customDevice, newDevice], issues: [])
@@ -204,31 +204,31 @@ extension ManagerModelTests {
         // base, patched and rebuilt share a 24B114 revision apart from humanReadableVersionString. BuildUpdate.<
         // compares only base and patched by factory, so availability and identifiers would then form a cycle.
         let devices = [
-            CoreDeviceDevice(identifier: "older", reality: "physical", platform: "iOS", osVersion: "27.2",
+            CoreDeviceInventoryRecord(identifier: "older", reality: "physical", platform: "iOS", osVersion: "27.2",
                 connectionState: "connected"),
-            CoreDeviceDevice(identifier: "base", reality: "physical", platform: "iOS", osVersion: "27.2",
+            CoreDeviceInventoryRecord(identifier: "base", reality: "physical", platform: "iOS", osVersion: "27.2",
                 osBuild: "24B114",
                 osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
                     revisionExtraString: "x", factoryIdentifier: 1)),
-            CoreDeviceDevice(identifier: "patched", reality: "physical", platform: "iOS", osVersion: "27.2",
+            CoreDeviceInventoryRecord(identifier: "patched", reality: "physical", platform: "iOS", osVersion: "27.2",
                 osBuild: "24B114",
                 osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
                     revisionExtraString: "x", factoryIdentifier: 2),
                 connectionState: "connected"),
-            CoreDeviceDevice(identifier: "rebuilt", reality: "physical", platform: "iOS", osVersion: "27.2",
+            CoreDeviceInventoryRecord(identifier: "rebuilt", reality: "physical", platform: "iOS", osVersion: "27.2",
                 osBuild: "24B114",
                 osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 114, 0, 0],
                     revisionExtraString: "x", factoryIdentifier: 1),
                 connectionState: "connected"),
-            CoreDeviceDevice(identifier: "earlierBuild", reality: "physical", platform: "iOS", osVersion: "27.2",
+            CoreDeviceInventoryRecord(identifier: "earlierBuild", reality: "physical", platform: "iOS", osVersion: "27.2",
                 osBuild: "24B91016s",
                 osBuildUpdate: CoreDeviceBuildUpdate(trainProgram: nil, revisionComponents: [24, 2, 101, 6, 19],
                     revisionExtraString: nil, factoryIdentifier: 9)),
-            CoreDeviceDevice(identifier: "newer", reality: "physical", platform: "iOS", osVersion: "27.10"),
-            CoreDeviceDevice(identifier: "unknown", reality: "physical", platform: "iOS"),
-            CoreDeviceDevice(identifier: "watch", reality: "physical", platform: "watchOS", osVersion: "27.2"),
-            CoreDeviceDevice(identifier: "vision", reality: "physical", platform: "visionOS", osVersion: "27.2"),
-            CoreDeviceDevice(identifier: "future", reality: "physical", platform: "futureOS", osVersion: "1.0")
+            CoreDeviceInventoryRecord(identifier: "newer", reality: "physical", platform: "iOS", osVersion: "27.10"),
+            CoreDeviceInventoryRecord(identifier: "unknown", reality: "physical", platform: "iOS"),
+            CoreDeviceInventoryRecord(identifier: "watch", reality: "physical", platform: "watchOS", osVersion: "27.2"),
+            CoreDeviceInventoryRecord(identifier: "vision", reality: "physical", platform: "visionOS", osVersion: "27.2"),
+            CoreDeviceInventoryRecord(identifier: "future", reality: "physical", platform: "futureOS", osVersion: "1.0")
         ].map(InventoryDevice.remote)
         let presentation = DeviceBrowserPresentation(devices: devices, sortOrder: .operatingSystem)
         #expect(presentation.sections.map(\.title) == ["futureOS 1.0", "iOS 27.10", "iOS 27.2", "iOS Other", "watchOS 27.2", "visionOS 27.2"])
@@ -493,7 +493,7 @@ extension ManagerModelTests {
     }
 
     @Test func deletionRequiresASuccessfulScope() async throws {
-        let remote = CoreDeviceDevice(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected")
+        let remote = CoreDeviceInventoryRecord(identifier: "A", reality: "physical", reportedName: "A", connectionState: "connected")
         let xcode = URL(fileURLWithPath: "/Fixture.app")
         let catalog = DeviceInventoryIssue.Source.simulators(xcodeURL: xcode, deviceSetPath: nil)
         let otherCatalog = DeviceInventoryIssue.Source.simulators(xcodeURL: URL(fileURLWithPath: "/Other.app"), deviceSetPath: nil)

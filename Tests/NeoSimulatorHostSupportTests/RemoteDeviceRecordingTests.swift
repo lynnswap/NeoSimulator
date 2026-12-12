@@ -114,7 +114,7 @@ import Testing
 
     private func session(_ transport: RecordingFixtureTransport,
                          optionalSetup: RecordingFixtureGate? = nil) throws -> RemoteDeviceScreenSession {
-        let device = CoreDeviceDevice(identifier: "recording-command-id", reality: "physical", reportedName: "Fixture")
+        let device = CoreDeviceInventoryRecord(identifier: "recording-command-id", reality: "physical", reportedName: "Fixture")
         return RemoteDeviceScreenSession(device: device, makeResizeTransport: { _ in
             await optionalSetup?.hold()
             return nil

@@ -1,6 +1,7 @@
 import AppKit
 import NeoSimulatorDeviceScreens
 import NeoSimulatorHostSupport
+import NeoSimulatorDeviceIO
 import NeoSimulatorKit
 import NeoSimulatorManager
 import ObservationBridge

@@ -8,7 +8,7 @@ package enum CoreDeviceScreenTransport {
     /// Opens the primary display through Screen Sharing, CoreDevice video, or a chosen Mac capture source,
     /// and an app-resize display through CoreDevice's dedicated media stream.
     package static func make(
-        _ device: CoreDeviceDevice, contentView: NSView, displayUniqueID: String?,
+        _ device: CoreDeviceInventoryRecord, contentView: NSView, displayUniqueID: String?,
         captureSources: any RemoteScreenCaptureSourceCatalog
     ) async throws -> any RemoteScreenTransport {
         let remote = try await CoreDeviceRemoteScreenDevice(identifier: device.identifier)
@@ -55,7 +55,7 @@ package enum CoreDeviceScreenTransport {
             remote: remote, contentView: contentView, displayUniqueID: displayUniqueID)
     }
 
-    private static func captureSource(for device: CoreDeviceDevice, catalog: any RemoteScreenCaptureSourceCatalog)
+    private static func captureSource(for device: CoreDeviceInventoryRecord, catalog: any RemoteScreenCaptureSourceCatalog)
         async throws -> RemoteScreenCaptureSource
     {
         guard let source = catalog.chosenSource(for: device.identifier) else {
@@ -66,7 +66,7 @@ package enum CoreDeviceScreenTransport {
     }
 
     /// Reads the device's primary display for its frame, without opening a screen connection.
-    package static func primaryDisplay(_ device: CoreDeviceDevice) async throws -> RemoteDeviceDisplay? {
+    package static func primaryDisplay(_ device: CoreDeviceInventoryRecord) async throws -> RemoteDeviceDisplay? {
         let remote = try await CoreDeviceRemoteScreenDevice(identifier: device.identifier)
         guard try remote.supports("com.apple.coredevice.feature.getdisplayinfo") else { return nil }
         return try await CoreDeviceDisplayGeometry.primaryDisplay(of: remote)
@@ -85,7 +85,7 @@ package enum CoreDeviceScreenTransport {
     }
 
     /// Resizing shows the app on a dedicated display, which only the media stream can show.
-    package static func resizeTransport(_ device: CoreDeviceDevice) async throws -> (any AppResizeTransport)? {
+    package static func resizeTransport(_ device: CoreDeviceInventoryRecord) async throws -> (any AppResizeTransport)? {
         guard try hasMediaStreamEntitlement() else { return nil }
         let remote = try await CoreDeviceRemoteScreenDevice(identifier: device.identifier)
         guard try remote.supports("com.apple.coredevice.feature.viewdevicescreen"),

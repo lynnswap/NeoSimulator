@@ -64,7 +64,7 @@ extension ManagerModelTests {
 
     @Test(arguments: [(nil as String?, "Other"), ("  ßeta  ", "SS"), ("\nAlpha", "#"), ("", "#")])
     func sidebarNameGroupsUseTheReportedFirstCharacter(_ name: String?, _ expected: String) throws {
-        let device = InventoryDevice.remote(CoreDeviceDevice(identifier: "phone", reality: "physical",
+        let device = InventoryDevice.remote(CoreDeviceInventoryRecord(identifier: "phone", reality: "physical",
             reportedName: name, modelName: "Fallback"))
         let presentation = DeviceBrowserPresentation(devices: [device], sortOrder: .name)
         #expect(presentation.sections.map(\.id) == [expected])
@@ -184,7 +184,7 @@ extension ManagerModelTests {
         _ = NSApplication.shared
         let features: Set<String> = ["streamapplist", "installapp", "launchapplication", "configurationprofiles", "listFiles", "transferFiles"]
         func device(_ identifier: String = "inspected-device", name: String = "Phone", features: Set<String> = features) -> InventoryDevice {
-            .remote(CoreDeviceDevice(identifier: identifier, udid: nil, reality: "physical", name: name, reportedName: name,
+            .remote(CoreDeviceInventoryRecord(identifier: identifier, udid: nil, reality: "physical", reportedName: name,
                 modelIdentifier: nil, modelName: nil, cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil, osBuildUpdate: nil,
                 connectionState: "connected", pairingState: "paired", transportType: nil, bootState: "booted", preparednessState: nil,
                 capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 }), lastConnectedAt: nil, visibilityClass: nil))

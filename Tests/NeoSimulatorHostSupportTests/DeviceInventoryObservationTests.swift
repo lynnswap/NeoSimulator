@@ -158,8 +158,8 @@ import Testing
         // A simulator's CoreDevice identifier can equal its UDID, which a custom-set clone also has.
         let phoneID = UUID(), simulatorID = UUID(), udid = simulatorID.uuidString
         let records = [
-            CoreDeviceDevice(identifier: phoneID.uuidString, reality: "physical"),
-            CoreDeviceDevice(identifier: udid, udid: udid, reality: "simulated"),
+            CoreDeviceInventoryRecord(identifier: phoneID.uuidString, reality: "physical"),
+            CoreDeviceInventoryRecord(identifier: udid, udid: udid, reality: "simulated"),
         ]
         let simulators = [nil, "/testing"].map { path in
             InventoryDevice.simulator(SimulatorHostDevice(identifier: udid, name: "Phone", descriptiveName: "Phone",

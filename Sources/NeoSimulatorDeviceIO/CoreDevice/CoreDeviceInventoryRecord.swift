@@ -1,14 +1,57 @@
 import Foundation
 
-/// The values that inventory reads from a CoreDevice remote device.
-package struct CoreDeviceInventoryRecord: Sendable {
-    package struct BuildUpdate: Sendable {
-        package let trainProgram: String?
-        package let revisionComponents: [UInt]
-        package let revisionExtraString: String?
-        package let factoryIdentifier: UInt?
+/// The fields of CoreDevice's typed `BuildUpdate` that its native ordering compares.
+///
+/// Inventory retains a value only when those fields have types and values CoreDevice can compare:
+/// a known train program and at least the five revision components that the comparison reads.
+/// A missing revision is not reconstructed from the build name, so such a build has no value here
+/// although CoreDevice derives one when decoding. Fields the comparison does not read are not checked.
+package struct CoreDeviceBuildUpdate: Comparable, Sendable {
+    /// `TrainProgram` raw values in Xcode 27.2's CoreDeviceUtilities, which rejects any other value.
+    private static let trainPrograms: Set = ["iOS", "macOS", "tvOS", "watchOS", "xrOS", "developerTools", "rtKit"]
+
+    package let trainProgram: String?
+    package let revisionComponents: [UInt]
+    package let revisionExtraString: String?
+    package let factoryIdentifier: UInt?
+
+    package init?(trainProgram: String?, revisionComponents: [UInt], revisionExtraString: String?, factoryIdentifier: UInt?) {
+        // CoreDevice decodes a shorter revision unchanged, and its VersionNumber.< then traps reading components 0...4.
+        guard revisionComponents.count >= 5, trainProgram.map(Self.trainPrograms.contains) ?? true else { return nil }
+        self.trainProgram = trainProgram
+        self.revisionComponents = Array(revisionComponents.prefix(5))
+        self.revisionExtraString = revisionExtraString
+        self.factoryIdentifier = factoryIdentifier
     }
 
+    /// Orders builds by train program, the first five revision components, the revision's extra
+    /// version string, then factory identifier, with an absent value first, as `BuildUpdate.<` does.
+    ///
+    /// `BuildUpdate.<` compares factory identifiers only when entire revisions are equal, so builds whose
+    /// revisions differ only in human-readable text or later components are unordered, and another
+    /// criterion can then order them in a cycle. This order compares their factory identifiers instead.
+    package static func < (lhs: Self, rhs: Self) -> Bool {
+        if lhs.trainProgram != rhs.trainProgram { return precedes(lhs.trainProgram, rhs.trainProgram) }
+        if lhs.revisionComponents != rhs.revisionComponents {
+            return lhs.revisionComponents.lexicographicallyPrecedes(rhs.revisionComponents)
+        }
+        if lhs.revisionExtraString != rhs.revisionExtraString {
+            return precedes(lhs.revisionExtraString, rhs.revisionExtraString)
+        }
+        return precedes(lhs.factoryIdentifier, rhs.factoryIdentifier)
+    }
+
+    private static func precedes<Value: Comparable>(_ lhs: Value?, _ rhs: Value?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, .some): true
+        case (.some(let lhs), .some(let rhs)): lhs < rhs
+        default: false
+        }
+    }
+}
+
+/// The values that inventory reads from a CoreDevice remote device.
+package struct CoreDeviceInventoryRecord: Equatable, Sendable {
     /// The Mach CPU identifiers reported by the device's hardware properties.
     package struct CPUType: Equatable, Sendable {
         package let type: Int32
@@ -31,7 +74,7 @@ package struct CoreDeviceInventoryRecord: Sendable {
     package let osVersion: String?
     package let osBuild: String?
     /// DeviceInfo.osBuildUpdate: the supplemental build when one is reported, otherwise the base build.
-    package let osBuildUpdate: BuildUpdate?
+    package let osBuildUpdate: CoreDeviceBuildUpdate?
     package let connectionState: String?
     package let pairingState: String?
     package let transportType: String?
@@ -44,7 +87,7 @@ package struct CoreDeviceInventoryRecord: Sendable {
 
     package init(identifier: String, udid: String? = nil, reality: String, reportedName: String? = nil,
          modelIdentifier: String? = nil, modelName: String? = nil, cpuType: CPUType? = nil, platform: String? = nil,
-         osVersion: String? = nil, osBuild: String? = nil, osBuildUpdate: BuildUpdate? = nil,
+         osVersion: String? = nil, osBuild: String? = nil, osBuildUpdate: CoreDeviceBuildUpdate? = nil,
          connectionState: String? = nil, pairingState: String? = nil, transportType: String? = nil, bootState: String? = nil,
          preparednessState: Int? = nil, capabilities: Set<String> = [], lastConnectedAt: Date? = nil, visibilityClass: String? = nil) {
         self.identifier = identifier

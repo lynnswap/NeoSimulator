@@ -176,7 +176,7 @@ import Testing
     }
 
     private static func remote(identifier: String = "report-device", reality: String = "physical", transport: DeviceInspectorTransport) throws -> DeviceInspector {
-        let device = CoreDeviceDevice(identifier: identifier, udid: "hardware-id", reality: reality, reportedName: "Fixture",
+        let device = CoreDeviceInventoryRecord(identifier: identifier, udid: "hardware-id", reality: reality, reportedName: "Fixture",
             capabilities: ["com.apple.coredevice.feature.listFiles", "com.apple.coredevice.feature.transferFiles"])
         return DeviceInspector(device: .remote(device), simulatorXcodeURL: nil, transport: transport)
     }
