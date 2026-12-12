@@ -170,27 +170,22 @@ package struct LiveDeviceStateSource: DeviceStateSource {
                 throw DeviceDomainError.io("device-audio-save", "The audio route was applied, but could not be saved for the next connection.")
             }
         }
-        let preset: [String: Any]?
+        let preset: DeviceLocationPreset
         switch setting {
-        case .location(let latitude, let longitude): preset = ["mode": "custom", "latitude": latitude, "longitude": longitude]
-        case .locationScenario(let name): preset = ["mode": "scenario", "scenario": name]
-        case .clearLocation: preset = ["mode": "none"]
-        default: preset = nil
+        case .location(let latitude, let longitude): preset = .custom(latitude: latitude, longitude: longitude)
+        case .locationScenario(let name): preset = .scenario(name)
+        case .clearLocation: preset = .disabled
+        default: return
         }
-        if let preset {
-            guard let defaults = HostPreferences.deviceSettingsDefaults else {
-                throw DeviceDomainError.io("device-location-save", "The location was applied, but its saved selection could not be updated.")
-            }
-            defaults.set(preset, forKey: "DeviceLocationPreset.\(identifier)")
-            guard defaults.synchronize() else {
-                throw DeviceDomainError.io("device-location-save", "The location was applied, but its saved selection could not be updated.")
-            }
-            if case .simulator(let simulator) = device {
-                DistributedNotificationCenter.default().postNotificationName(
-                    Notification.Name("dev.lynnswap.NeoSimulator.DeviceLocationChanged"),
-                    object: simulator.identifier,
-                    userInfo: simulator.deviceSetPath.map { ["deviceSetPath": $0] }, deliverImmediately: true)
-            }
+        do { try preset.save(for: identifier) }
+        catch {
+            throw DeviceDomainError.io("device-location-save", "The location was applied, but its saved selection could not be updated. \(error.localizedDescription)")
+        }
+        if case .simulator(let simulator) = device {
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("dev.lynnswap.NeoSimulator.DeviceLocationChanged"),
+                object: simulator.identifier,
+                userInfo: simulator.deviceSetPath.map { ["deviceSetPath": $0] }, deliverImmediately: true)
         }
     }
 }
@@ -201,23 +196,15 @@ private extension DeviceSettingsGroupRead {
         guard case .values = outcome else { return self }
         var read = self
         let apply = self.apply
-        guard let defaults = HostPreferences.deviceSettingsDefaults else {
-            read.failures.append("saved location: The saved desired location is unavailable.")
-            return read
-        }
-        guard defaults.synchronize() else {
-            read.failures.append("saved location: Could not read the saved desired location.")
-            return read
-        }
-        let record = defaults.dictionary(forKey: "DeviceLocationPreset.\(device.settingsPreferenceIdentifier)")
-        let mode = (record?["mode"] as? String).flatMap(DeviceLocationMode.init(rawValue:))
-        let scenario = mode == .scenario ? record?["scenario"] as? String : nil
-        read.apply = { settings in
-            apply(&settings)
-            // With no saved choice, what a session restored from the app-wide choice remains what is known.
-            guard let mode else { return }
-            settings.locationMode = mode
-            settings.locationScenario = scenario
+        do {
+            // Without a per-device preset, keep the choice restored from the app-wide defaults.
+            guard let preset = try DeviceLocationPreset.load(for: device.settingsPreferenceIdentifier) else { return self }
+            read.apply = { settings in
+                apply(&settings)
+                settings.locationSelection = preset.selection
+            }
+        } catch {
+            read.failures.append("saved location: \(error.localizedDescription)")
         }
         return read
     }

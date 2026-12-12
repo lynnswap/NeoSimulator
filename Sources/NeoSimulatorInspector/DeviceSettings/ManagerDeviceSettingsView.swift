@@ -198,12 +198,12 @@ private struct DeviceLocationSettingsSection: View {
                         .disabled(true)
                 }
                 Section {
-                    Text("None").tag(LocationSelection.none)
-                    Text("Custom…").tag(LocationSelection.custom)
+                    Text("None").tag(DeviceLocationSelection.disabled)
+                    Text("Custom…").tag(DeviceLocationSelection.custom)
                 }
                 ForEach(model.locationScenarios, id: \.name) { scenario in
                     Text(scenario.displayName)
-                        .tag(LocationSelection.scenario(scenario.name))
+                        .tag(DeviceLocationSelection.scenario(scenario.name))
                 }
             } label: {
                 Label("Location", systemImage: "location")
@@ -325,7 +325,7 @@ private struct DeviceSlowAnimationsSetting: View {
                 settings.audioInputDevices = [audio]
                 settings.audioOutputDevices = [audio]
                 settings.locationAvailable = true
-                settings.locationMode = DeviceLocationMode.none
+                settings.locationSelection = .disabled
                 settings.locationScenarios = [
                     SimulatorLocationScenario(name: "city-bicycle", displayName: "City Bicycle")
                 ]

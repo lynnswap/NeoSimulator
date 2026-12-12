@@ -397,7 +397,9 @@ package final class SimulatorConnection: SimulatorDisplay {
     package func toggleCADebugOption(_ option: CADebugOption) async throws -> CADebugOptionChange {
         try await device.toggleCADebugOption(option.rawValue, title: option.title)
     }
-    package func locationScenarios() async throws -> [LocationScenario] { try await device.locationScenarios() }
+    package func locationScenarios() async throws -> [SimulatorLocationScenario] {
+        try await device.locationScenarios().map { SimulatorLocationScenario(name: $0.name, displayName: $0.localizedName) }
+    }
     package func clearSimulatedLocation() async throws { try await device.clearSimulatedLocation() }
     package func setLocation(latitude: Double, longitude: Double) async throws {
         try await device.setLocation(latitude: latitude, longitude: longitude)

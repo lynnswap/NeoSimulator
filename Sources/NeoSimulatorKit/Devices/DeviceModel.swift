@@ -445,20 +445,6 @@ public final class DeviceModel: Identifiable {
         assign(\.audioRoutes, audioRoutes)
         settings.observe(audioRoutes: audioRoutes)
     }
-
-    /// The location a host last chose for the device, as far as this process knows. CoreSimulator does not report the guest's.
-    package var location: LocationSelection? {
-        switch settings.locationMode {
-        case .some(.none): LocationSelection.none
-        case .some(.custom): .custom
-        case .some(.scenario): settings.locationScenario.map { .scenario($0) } ?? LocationSelection.none
-        case nil: nil
-        }
-    }
-
-    package var locationScenarios: [LocationScenario] {
-        settings.locationScenarios.map { LocationScenario(name: $0.name, localizedName: $0.displayName) }
-    }
 }
 
 /// Returns when `task` ends or the caller is cancelled, whichever is first. Waiting for its value could not be given up.

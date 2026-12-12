@@ -542,13 +542,13 @@ final class TestDisplay: SimulatorDisplay {
         }
         return CADebugOptionChange(requested: enabled, observed: caDebugOptions.contains(option))
     }
-    var scenarios: [LocationScenario] = []
+    var scenarios: [SimulatorLocationScenario] = []
     var appliedLocations: [AppliedLocation] = []
     var locationError: Error?
     /// Simulates a newly booted device that lists scenarios late.
     var holdsScenarios = false
     private var heldListing: CheckedContinuation<Void, Never>?
-    func locationScenarios() async throws -> [LocationScenario] {
+    func locationScenarios() async throws -> [SimulatorLocationScenario] {
         if holdsScenarios { await withCheckedContinuation { heldListing = $0 } }
         return scenarios
     }

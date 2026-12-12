@@ -101,10 +101,10 @@ package protocol DeviceSessionDisplay: AnyObject {
     /// CoreSimulator drops the error of this change.
     func toggleCADebugOption(_ option: CADebugOption) async throws -> CADebugOptionChange
     // Returns recorded routes in CoreSimulator order. Location calls run serially off the main actor.
-    func locationScenarios() async throws -> [LocationScenario]
+    func locationScenarios() async throws -> [SimulatorLocationScenario]
     func clearSimulatedLocation() async throws
     func setLocation(latitude: Double, longitude: Double) async throws
-    /// Runs the route a `LocationScenario.name` names.
+    /// Runs the route a `SimulatorLocationScenario.name` names.
     func setLocationScenario(_ name: String) async throws
     // Changes the guest keyboard serially off the main actor.
     func setHardwareKeyboardConnected(_ connected: Bool) async throws

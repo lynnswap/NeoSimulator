@@ -310,24 +310,12 @@ final class DeviceSettingsFormModel {
         else { return nil }
         return name
     }
-    var locationSelection: LocationSelection? {
-        get {
-            guard locationAvailable else { return nil }
-            switch values.locationMode {
-            case .some(.custom):
-                return .custom
-            case .some(.scenario):
-                return values.locationScenario.map(LocationSelection.scenario)
-            case .some(.none):
-                return .some(.none)
-            case nil:
-                return nil
-            }
-        }
+    var locationSelection: DeviceLocationSelection? {
+        get { locationAvailable ? values.locationSelection : nil }
         set {
             guard acceptsEdits, locationAvailable, let newValue else { return }
             switch newValue {
-            case .none:
+            case .disabled:
                 apply(.clearLocation)
             case .custom:
                 showCustomLocation()

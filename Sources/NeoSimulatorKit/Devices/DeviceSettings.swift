@@ -113,14 +113,82 @@ public struct SimulatorDisplayZoomMode: Sendable, Equatable, Codable {
     }
 }
 
-/// The device's saved desired location. External live changes may differ.
-public enum DeviceLocationMode: String, Sendable {
-    /// No simulated location.
-    case none
-    /// A location set by coordinates.
+/// The desired location for a device. The guest can change its location independently.
+public enum DeviceLocationSelection: Hashable, Sendable {
+    /// Location simulation is off.
+    case disabled
+    /// The device uses custom coordinates.
     case custom
-    /// A recorded route, named by ``DeviceSettingsState/locationScenario``.
-    case scenario
+    /// A recorded route identified by its ``SimulatorLocationScenario/name``.
+    case scenario(String)
+}
+
+/// Shared desired locations survive a renderer handoff without replacing another device's choice.
+package enum DeviceLocationPreset: Sendable {
+    case disabled
+    case custom(latitude: Double, longitude: Double)
+    case scenario(String)
+
+    var selection: DeviceLocationSelection {
+        switch self {
+        case .disabled: .disabled
+        case .custom: .custom
+        case .scenario(let name): .scenario(name)
+        }
+    }
+
+    package static func customCoordinate(for identifier: String) throws -> (latitude: Double, longitude: Double) {
+        if case .custom(let latitude, let longitude) = try load(for: identifier) { return (latitude, longitude) }
+        let defaults = HostPreferences.defaults
+        return (defaults.double(forKey: HostPreferences.locationLatitude), defaults.double(forKey: HostPreferences.locationLongitude))
+    }
+
+    package static func load(for identifier: String, among scenarios: [SimulatorLocationScenario]? = nil) throws -> Self? {
+        let defaults = try store()
+        guard defaults.synchronize() else { throw SimulatorError.operation("Could not read the saved simulator location.") }
+        let key = "DeviceLocationPreset.\(identifier)"
+        guard let value = defaults.object(forKey: key) else { return nil }
+        guard let record = value as? [String: Any], let mode = record["mode"] as? String else {
+            throw SimulatorError.operation("The saved simulator location is invalid.")
+        }
+        switch mode {
+        case "none": return .disabled
+        case "custom":
+            guard let latitude = record["latitude"] as? Double, let longitude = record["longitude"] as? Double,
+                  (-90...90).contains(latitude), (-180...180).contains(longitude) else {
+                throw SimulatorError.operation("The saved simulator coordinates are invalid.")
+            }
+            return .custom(latitude: latitude, longitude: longitude)
+        case "scenario":
+            guard let name = record["scenario"] as? String else {
+                throw SimulatorError.operation("The saved simulator location scenario is invalid.")
+            }
+            // The inspector can show an unavailable saved route. A session can only apply a route its runtime lists.
+            if let scenarios, !scenarios.contains(where: { $0.name == name }) {
+                return .disabled
+            }
+            return .scenario(name)
+        default: throw SimulatorError.operation("The saved simulator location is invalid.")
+        }
+    }
+
+    package func save(for identifier: String) throws {
+        let defaults = try Self.store()
+        let record: [String: Any] = switch self {
+        case .disabled: ["mode": "none"]
+        case .custom(let latitude, let longitude): ["mode": "custom", "latitude": latitude, "longitude": longitude]
+        case .scenario(let name): ["mode": "scenario", "scenario": name]
+        }
+        defaults.set(record, forKey: "DeviceLocationPreset.\(identifier)")
+        guard defaults.synchronize() else { throw SimulatorError.operation("Could not save the simulator location.") }
+    }
+
+    private static func store() throws -> UserDefaults {
+        guard let defaults = HostPreferences.deviceSettingsDefaults else {
+            throw SimulatorError.operation("The simulator location settings are unavailable.")
+        }
+        return defaults
+    }
 }
 
 /// Settings read as a group, sharing completion and failure status.
@@ -243,8 +311,7 @@ package struct SimulatorDeviceSettings: Sendable, Equatable {
     package var audioOutputDevices: [SimulatorAudioDevice] = []
     package var locationAvailable = false
     package var locationScenarios: [SimulatorLocationScenario] = []
-    package var locationMode: DeviceLocationMode?
-    package var locationScenario: String?
+    package var locationSelection: DeviceLocationSelection?
 
     package init(appearance: DeviceAppearance? = nil, contentSize: DeviceContentSize? = nil, boldText: Bool? = nil,
                  increaseContrast: Bool? = nil, liquidGlassOpacity: Double? = nil, colorFilter: SimulatorColorFilter? = nil,
@@ -293,8 +360,7 @@ package struct SimulatorDeviceSettings: Sendable, Equatable {
         case .location:
             locationAvailable = values.locationAvailable
             locationScenarios = values.locationScenarios
-            locationMode = values.locationMode
-            locationScenario = values.locationScenario
+            locationSelection = values.locationSelection
         }
     }
 
@@ -319,15 +385,9 @@ package struct SimulatorDeviceSettings: Sendable, Equatable {
         case .volume(let value): result.volume = value
         case .audioInputDevice(let value): result.audioInputDevice = value
         case .audioOutputDevice(let value): result.audioOutputDevice = value
-        case .location:
-            result.locationMode = .custom
-            result.locationScenario = nil
-        case .locationScenario(let value):
-            result.locationMode = .scenario
-            result.locationScenario = value
-        case .clearLocation:
-            result.locationMode = DeviceLocationMode.none
-            result.locationScenario = nil
+        case .location: result.locationSelection = .custom
+        case .locationScenario(let name): result.locationSelection = .scenario(name)
+        case .clearLocation: result.locationSelection = .disabled
         }
         return result
     }
