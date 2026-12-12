@@ -180,12 +180,12 @@ public final class DeviceRegistry {
     }
 
     /// The model of a device that a session is about to show, which a process with no inventory has only from here. `device`
-    /// and `lastBootDate` are the record that the session connected from, which can be newer than the last inventory read.
-    package func presentedModel(of device: AvailableDevice, lastBootDate: Date?, ownerXcodeURL: URL?, channel: SimulatorDeviceChannel) -> DeviceModel {
-        let id = DeviceInventoryID.simulator(udid: device.identifier, deviceSetPath: device.deviceSetPath)
+    /// is the record that the session connected from, which can be newer than the last inventory read.
+    package func presentedModel(of device: SimulatorDeviceSnapshot, ownerXcodeURL: URL?, channel: SimulatorDeviceChannel) -> DeviceModel {
+        let id = DeviceInventoryID.simulator(device.id)
         let model = models[id] ?? makeModel(.simulator(SimulatorHostDevice(presenting: device, ownerXcodeURL: ownerXcodeURL)), channel: channel)
         model.follow(channel)
-        model.observeConnection(to: device, lastBootDate: lastBootDate)
+        model.observeConnection(to: device)
         if reads[.simulators] != nil { connectedDuringRead.insert(id) }
         return model
     }

@@ -238,11 +238,10 @@ public final class DeviceModel: Identifiable {
 
     /// Updates running state and boot time from a screen connection.
     /// Other fields remain inventory-owned; the next inventory read also takes over these fields.
-    package func observeConnection(to device: AvailableDevice, lastBootDate: Date?) {
+    package func observeConnection(to device: SimulatorDeviceSnapshot) {
         guard case .simulator(let known) = inventory else { return }
-        let state = SimulatorHostDevice(presenting: device, ownerXcodeURL: nil).state
-        update(.simulator(known.inventoryCopy(ownerXcodeURL: known.ownerXcodeURL, state: state,
-                                             lastBootDate: lastBootDate)), sources: sources)
+        update(.simulator(known.inventoryCopy(ownerXcodeURL: known.ownerXcodeURL, state: device.state,
+                                             lastBootDate: device.lastBootDate)), sources: sources)
     }
 
     private static func answersDiffer(_ first: InventoryDevice, _ second: InventoryDevice) -> Bool {

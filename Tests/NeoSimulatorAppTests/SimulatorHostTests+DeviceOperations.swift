@@ -288,7 +288,7 @@ extension SimulatorHostTests {
         }
         try await Task.sleep(for: .milliseconds(100))
         #expect(try await set.client(withIdentifier: listed.identifier) === device)
-        #expect(device?.state != 0)
+        #expect(device?.record.state != 0)
 
         let released = try endConnection(of: try #require(device))
         let closedBy = ContinuousClock.now + .seconds(5)
@@ -703,7 +703,7 @@ extension SimulatorHostTests {
         defer { controller.invalidate() }
         let manager = SimulatorManagerModel(source: ManagerModelSource(devices: []))
         let screens = DeviceScreens(model: manager)
-        let screen = screens.attach(controller, as: .simulator(udid: controller.session.device.identifier, deviceSetPath: nil))
+        let screen = screens.attach(controller, as: .simulator(controller.session.device.id))
         let slow = DeviceCommand.command(.toggleSlowAnimations)
         #expect(slow.stateTitle?(controller) == "Slow Animations" && slow.state?(controller) == .off)
         #expect(screen.supports("slowAnimations") && screen.isEnabled("slowAnimations"))
@@ -950,12 +950,12 @@ extension SimulatorHostTests {
 
     @Test func openSimulatorListsDevicesBySimulatorAppRules() throws {
         let devices = [
-            availableDevice("a", "iPhone 17", runtime: "iOS 27.0", state: 3),
-            availableDevice("b", "iPad", runtime: "iOS 27.0", state: 2),
-            availableDevice("c", "iPhone 16", runtime: "iOS 26.5", state: 1),
+            availableDevice("a", "iPhone 17", runtime: "iOS 27.0", state: .booted),
+            availableDevice("b", "iPad", runtime: "iOS 27.0", state: .booting),
+            availableDevice("c", "iPhone 16", runtime: "iOS 26.5", state: .shutDown),
         ]
-        func items(_ devices: [AvailableDevice]) -> [NSMenuItem] {
-            OpenSimulatorMenu.items(for: devices, hasWindow: { $0 == SimulatorDeviceIdentifier("a") }, action: #selector(NSText.copy(_:)),
+        func items(_ devices: [SimulatorDeviceSnapshot]) -> [NSMenuItem] {
+            SimulatorDeviceMenu.items(for: devices, hasWindow: { $0 == SimulatorDeviceIdentifier("a") }, action: #selector(NSText.copy(_:)),
                                     target: nil)
         }
         let runtimes = items(devices)

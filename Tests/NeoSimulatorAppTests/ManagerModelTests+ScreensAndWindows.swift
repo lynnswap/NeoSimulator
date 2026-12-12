@@ -667,8 +667,8 @@ extension ManagerModelTests {
 
     @Test func startingSimulatorsFromTheSidebarOpensTheScreenOfEach() async throws {
         _ = NSApplication.shared
-        let first = simulator(deviceSet: "/first", name: "First", state: "Shutdown")
-        let second = simulator(deviceSet: "/second", name: "Second", state: "Shutdown")
+        let first = simulator(deviceSet: "/first", name: "First", state: .shutDown)
+        let second = simulator(deviceSet: "/second", name: "Second", state: .shutDown)
         let source = ManagerModelSource(devices: [first, second])
         var events = source.events.makeAsyncIterator()
         let model = SimulatorManagerModel(source: source)
@@ -781,7 +781,7 @@ extension ManagerModelTests {
     @Test(arguments: [false, true])
     func doubleClickShowsAWindowBeforeTheSimulatorOpens(_ closesWhileOpening: Bool) async throws {
         _ = NSApplication.shared
-        let device = simulator(state: "Shutdown")
+        let device = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [device])
         var events = source.events.makeAsyncIterator()
         let model = SimulatorManagerModel(source: source)
@@ -815,7 +815,7 @@ extension ManagerModelTests {
             #expect(compact.isVisible)
             let labels = inspectorViews(try #require(compact.contentView)).compactMap { $0 as? NSTextField }
             #expect(labels.contains { $0.stringValue == ManagerModelSource.Failure.unavailable.localizedDescription })
-            await source.setDevices([simulator(state: "Booted")])
+            await source.setDevices([simulator(state: .booted)])
             await model.refresh()
             try await wait { model.canManage(.rename("Renamed"), deviceIDs: [device.id]) }
             let item = try #require(compact.toolbar?.items.compactMap { $0 as? NSMenuToolbarItem }.first)
@@ -1010,7 +1010,7 @@ extension ManagerModelTests {
         func savedLayout() -> NSDictionary {
             NSDictionary(dictionary: UserDefaults.standard.dictionaryRepresentation().filter { $0.key.contains(domain) })
         }
-        let devices = [simulator(state: "Shutdown"), simulator(deviceSet: "/tmp/OtherDeviceSet", state: "Shutdown")]
+        let devices = [simulator(state: .shutDown), simulator(deviceSet: "/tmp/OtherDeviceSet", state: .shutDown)]
         let source = ManagerModelSource(devices: devices)
         let model = SimulatorManagerModel(source: source)
         model.registry.stopReading()
@@ -1083,7 +1083,7 @@ extension ManagerModelTests {
     }
 
     @Test func aScreenThatConnectsAfterAnInventoryReadUpdatesTheSameModelFromItsOwnRecord() async throws {
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let catalog = DeviceInventoryIssue.Source.simulators(xcodeURL: URL(fileURLWithPath: "/Catalog Xcode.app"), deviceSetPath: nil)
         let source = ManagerModelSource(devices: [])
         var events = source.events.makeAsyncIterator()
@@ -1125,7 +1125,7 @@ extension ManagerModelTests {
     }
 
     @Test func anInventoryReadFromBeforeAScreenConnectedCannotStopItsDevice() async throws {
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         var events = source.events.makeAsyncIterator()
         let registry = DeviceRegistry(source: source)
@@ -1267,7 +1267,7 @@ extension ManagerModelTests {
         let targets = try ["A", "B"].map { identifier -> InventoryDevice in
             if !remote {
                 return .simulator(SimulatorHostDevice(identifier: identifier, name: identifier, descriptiveName: identifier,
-                    runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted",
+                    runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted,
                     capabilities: ["com.apple.dt.coredevice.device.shutdown"]))
             }
             return .remote(CoreDeviceInventoryRecord(identifier: identifier, reality: "virtual", reportedName: identifier,

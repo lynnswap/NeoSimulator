@@ -513,7 +513,7 @@ extension ManagerModelTests {
         try store.setDefaultProfile(profile.id)
         let first = simulator(deviceSet: "/first")
         let second = simulator(deviceSet: "/second")
-        let stopped = simulator(deviceSet: "/stopped", state: "Shutdown")
+        let stopped = simulator(deviceSet: "/stopped", state: .shutDown)
         let independent = simulator(deviceSet: "/independent")
         try store.assign(.profile(profile.id), to: first.id)
         try store.record([.service(other)], enabled: false, for: first.id, productFamily: "iPhone")
@@ -607,7 +607,7 @@ extension ManagerModelTests {
         await source.completeServiceRead(disabled: [])
         await manager.registry.finishReading()
         if stopped {
-            await source.setDevices([simulator(state: "Shutdown")])
+            await source.setDevices([simulator(state: .shutDown)])
             await manager.refresh()
         }
         let inspector = BackgroundServicesInspectorModel(manager: manager, showProfileSettings: { _ in })
@@ -1542,7 +1542,7 @@ extension ManagerModelTests {
             try? FileManager.default.removeItem(at: serviceProfileURL(domain).deletingLastPathComponent())
         }
         let store = ServiceProfileStore(fileURL: serviceProfileURL(domain), legacyDefaults: defaults)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source, serviceProfiles: store)
@@ -1566,7 +1566,7 @@ extension ManagerModelTests {
         try await awaitServiceOperations(manager)
         await manager.refresh()
         #expect(!services.isChanging)
-        await source.setDevices([simulator(state: "Shutdown")])
+        await source.setDevices([simulator(state: .shutDown)])
         await manager.refresh()
         await source.setDevices([simulator()])
         await manager.refresh()
@@ -1619,7 +1619,7 @@ extension ManagerModelTests {
         #expect(await source.serviceChanges.count == 1)
 
         // Several reads can retain the preceding date. Its replacement identifies either this boot or a later one.
-        await source.setDevices([simulator(state: "Shutdown", lastBootDate: reboot)])
+        await source.setDevices([simulator(state: .shutDown, lastBootDate: reboot)])
         await manager.refresh()
         await source.setDevices([simulator(lastBootDate: reboot)])
         await manager.refresh()
@@ -1647,8 +1647,8 @@ extension ManagerModelTests {
         let label = "com.apple.searchd"
         let common = try store.create(name: "Common", configuration: ServiceConfiguration(disabledLabels: [label]))
         try store.setDefaultProfile(common.id)
-        let held = simulator(deviceSet: "/held", state: "Shutdown")
-        let free = simulator(deviceSet: "/free", state: "Shutdown")
+        let held = simulator(deviceSet: "/held", state: .shutDown)
+        let free = simulator(deviceSet: "/free", state: .shutDown)
         let source = ManagerModelSource(devices: [held, free])
         await source.holdServiceReads()
         var events = source.events.makeAsyncIterator()
@@ -1752,7 +1752,7 @@ extension ManagerModelTests {
             name: "Search Off",
             configuration: ServiceConfiguration(disabledLabels: ["com.apple.searchd"]))
         try store.setDefaultProfile(profile.id)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source, serviceProfiles: store)
@@ -1778,7 +1778,7 @@ extension ManagerModelTests {
         let label = "com.apple.searchd"
         let profile = try store.create(name: "Search Off", configuration: ServiceConfiguration(disabledLabels: [label]))
         try store.setDefaultProfile(profile.id)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source, serviceProfiles: store)
@@ -1802,7 +1802,7 @@ extension ManagerModelTests {
         let domain = "NeoSimulator.StoppedStartupProfile.\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(at: serviceProfileURL(domain).deletingLastPathComponent()) }
         let store = ServiceProfileStore(fileURL: serviceProfileURL(domain), legacyDefaults: nil)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         await source.holdServiceReads()
         var events = source.events.makeAsyncIterator()
@@ -2097,7 +2097,7 @@ extension ManagerModelTests {
         let features = ["streamapplist", "installapp", "configurationprofiles"]
         let inspection = DeviceInspectorModel()
         inspection.device = DeviceModel(inventory: .simulator(SimulatorHostDevice(identifier: "phone", name: "Phone", descriptiveName: "Phone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Shutdown",
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .shutDown,
             capabilities: Set(features.map { "com.apple.coredevice.feature." + $0 }))), source: ManagerModelSource(devices: []))
         inspection.select(.configuration)
         #expect(!inspection.canReadApplications && !inspection.canInstallApplications && !inspection.canReadProfiles)

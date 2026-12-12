@@ -29,7 +29,7 @@ extension SimulatorHostTests {
         let ids = ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000003"]
         let devices = ids.map { id in InventoryDevice.simulator(SimulatorHostDevice(identifier: id,
             name: id, descriptiveName: id, runtimeIdentifier: "fixture-runtime", runtimeName: "iOS",
-            productFamily: "iPhone", state: "Booted")) }
+            productFamily: "iPhone", state: .booted)) }
         let source = ManagerModelSource(devices: devices)
         await source.skipSettingsReads()
         var events = source.events.makeAsyncIterator()
@@ -194,8 +194,7 @@ extension SimulatorHostTests {
         let model = SimulatorManagerModel(source: ManagerModelSource(devices: []))
         model.registry.stopReading()
         let screens = DeviceScreens(model: model)
-        let screen = screens.attach(controller, as: .simulator(udid: controller.session.device.identifier,
-                                                               deviceSetPath: controller.session.device.deviceSetPath))
+        let screen = screens.attach(controller, as: .simulator(controller.session.device.id))
         let controls = screen.canvasControls
         controls.update(supports: { ["home", "capture", "record"].contains($0) },
                         isEnabled: { _ in true }, recordingTitle: "Record Screen")

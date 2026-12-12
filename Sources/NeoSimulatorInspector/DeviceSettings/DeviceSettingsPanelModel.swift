@@ -66,7 +66,7 @@ final class DeviceSettingsPanelModel {
             guard simulator.isAvailable else {
                 return "Install a compatible runtime to use this simulator’s settings."
             }
-            guard simulator.state == "Booted" else {
+            guard simulator.state == .booted else {
                 return "Start this simulator to change its settings."
             }
         case .remote(let remote):

@@ -18,14 +18,21 @@ public struct SimulatorDeviceSnapshot: Identifiable, Sendable {
     /// The simulator's state when this snapshot was read. Call ``SimulatorContext/devices()`` for a newer reading.
     public var state: SimulatorDeviceState
 
-    package init(_ device: AvailableDevice) {
-        id = device.identity
-        name = device.name
-        runtimeName = device.runtimeName
-        runtimeIdentifier = device.runtimeIdentifier
-        modelName = device.deviceTypeName
-        family = SimulatorDeviceFamily(rawValue: device.productFamily) ?? .unknown
-        state = SimulatorDeviceState(rawValue: device.state) ?? .unknown
+    package let descriptiveName: String
+    package let lastBootDate: Date?
+
+    package init(id: SimulatorDeviceIdentifier, name: String, descriptiveName: String, runtimeIdentifier: String,
+                 runtimeName: String, family: SimulatorDeviceFamily, modelName: String, state: SimulatorDeviceState,
+                 lastBootDate: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.descriptiveName = descriptiveName
+        self.runtimeIdentifier = runtimeIdentifier
+        self.runtimeName = runtimeName
+        self.family = family
+        self.modelName = modelName
+        self.state = state
+        self.lastBootDate = lastBootDate
     }
 }
 
@@ -171,8 +178,8 @@ public final class SimulatorDeviceSession {
     private weak var context: SimulatorContext?
     private var session: DeviceSession { presentation.session }
 
-    fileprivate init(device: SimulatorDeviceSnapshot, presentation: any DevicePresentation, context: SimulatorContext) {
-        self.device = device
+    fileprivate init(presentation: any DevicePresentation, context: SimulatorContext) {
+        device = presentation.session.device
         self.presentation = presentation
         self.context = context
     }
@@ -485,7 +492,7 @@ public final class SimulatorContext {
     ///   is cancelled.
     public func devices() async throws -> [SimulatorDeviceSnapshot] {
         try checkActive()
-        return try await mappingToSimulatorError { try await engine.readAvailableDevices().map(SimulatorDeviceSnapshot.init) }
+        return try await mappingToSimulatorError { try await engine.readAvailableDevices() }
     }
 
     /// Boots the guest and waits for CoreSimulator to report it running, without opening its screen.
@@ -511,15 +518,15 @@ public final class SimulatorContext {
         if let task = boots[id] { return try await CoreDeviceRuntime.preparedValue(of: task) }
         let task = Task {
             defer { self.boots[id] = nil }
-            let device = try await self.device(id)
-            if device.state == 3 { return SimulatorBootOutcome.alreadyRunning }
-            if device.state != 2 {
+            let state = try await self.state(of: id)
+            if state == .booted { return SimulatorBootOutcome.alreadyRunning }
+            if state != .booting {
                 let tools = try DeviceTools(identifier: id.identifier, xcodeURL: self.xcodeURL, deviceSetPath: id.deviceSetPath)
                 try await tools.boot()
             }
             let deadline = ContinuousClock.now + .seconds(120)
-            let state = try await self.engine.waitForDevice(id, until: { $0.state != 2 }, deadline: deadline)?.state
-            guard state == 3 else {
+            let running = try await self.engine.waitForDevice(id, until: { $0.simulatorState != .booting }, deadline: deadline)
+            guard running?.simulatorState == .booted else {
                 throw SimulatorError.operation("The simulator did not finish starting.")
             }
             return SimulatorBootOutcome.booted
@@ -545,11 +552,10 @@ public final class SimulatorContext {
         let task = Task {
             defer { self.openings[id] = nil }
             if self.engine.hasUnfinishedCleanup(for: id) { try await self.engine.releasePresentation(for: id) }
-            let device = SimulatorDeviceSnapshot(try await self.device(id))
             let presentation = try await self.engine.openPresentation(for: id)
             try self.checkActive()
             if let screen = self.screens[id] { return screen }
-            let screen = SimulatorDeviceSession(device: device, presentation: presentation, context: self)
+            let screen = SimulatorDeviceSession(presentation: presentation, context: self)
             self.screens[id] = screen
             return screen
         }
@@ -601,14 +607,14 @@ public final class SimulatorContext {
                 let reason: SimulatorScreenEnd
                 if intent.shutsDownGuest {
                     await self.engine.cancelRestart(for: id)
-                    let state = try await self.device(id).state
-                    if state != 1 && state != 4 {
+                    let state = try await self.state(of: id)
+                    if state != .shutDown && state != .shuttingDown {
                         let tools = try DeviceTools(identifier: id.identifier, xcodeURL: self.xcodeURL,
                                                     deviceSetPath: id.deviceSetPath)
                         try await tools.shutdown()
                     }
                     let deadline = ContinuousClock.now + .seconds(120)
-                    guard try await self.engine.waitForDevice(id, until: { $0.state == 1 }, deadline: deadline) != nil else {
+                    guard try await self.engine.waitForDevice(id, until: { $0.simulatorState == .shutDown }, deadline: deadline) != nil else {
                         throw SimulatorError.operation("The selected simulator is no longer available.")
                     }
                     reason = .deviceStopped
@@ -687,11 +693,11 @@ public final class SimulatorContext {
         try await beginRelease(id, shutsDownGuest: false).value
     }
 
-    private func device(_ id: SimulatorDeviceIdentifier) async throws -> AvailableDevice {
-        guard let device = try await engine.readAvailableDevices().first(where: { $0.identity == id }) else {
+    private func state(of id: SimulatorDeviceIdentifier) async throws -> SimulatorDeviceState {
+        guard let device = try await engine.readDevice(id) else {
             throw SimulatorError.operation("The selected simulator is no longer available.")
         }
-        return device
+        return device.simulatorState
     }
 
     private func checkActive() throws {
@@ -707,10 +713,10 @@ public final class SimulatorContext {
         guard !ended.isEmpty else { return }
         let devices = engine.availableSimulatorDevices()
         for id in ended {
-            let state = devices.first { $0.identity == id }?.state
+            let state = devices.first { $0.id == id }?.state
             let reason: SimulatorScreenEnd = switch state {
-            case 1: .deviceStopped
-            case 4: .deviceStopping
+            case .shutDown: .deviceStopped
+            case .shuttingDown: .deviceStopping
             default: .closed
             }
             finishScreen(id, reason: reason)

@@ -6,10 +6,7 @@ import Synchronization
 
 /// Capabilities used for command visibility and availability.
 package struct DeviceCapabilities {
-    /// `SimDeviceType.productFamilyID`.
-    package enum Family: Int { case iPhone = 1, iPad = 2, tv = 3, watch = 4, vision = 7 }
-
-    package var family: Family?
+    package var family: SimulatorDeviceFamily
     /// `SimRuntime.version`, packed as major << 16 | minor << 8 | patch.
     package var runtimeVersion: UInt32
     /// `SimDevice supportsFeature:`, which combines device-type and runtime support.
@@ -33,7 +30,7 @@ package struct DeviceCapabilities {
     /// service, which a device outside the default set has none of.
     package var requestsStandBy = true
 
-    package init(family: Family?, runtimeVersion: UInt32, supportsFeature: @escaping (String) -> Bool,
+    package init(family: SimulatorDeviceFamily, runtimeVersion: UInt32, supportsFeature: @escaping (String) -> Bool,
                  controlsOrientation: Bool = true, hasFramebufferMask: Bool = false, screenCornerRadius: Double = 0,
                  screenPointsPerInch: Double? = nil, hasUserInterfacePlugin: Bool = false,
                  supportsEnhancedMultitasking: Bool = false) {
@@ -262,18 +259,19 @@ extension DeviceLocationSelection {
 
 extension SimulatorHostDevice {
     /// A record of a device that a session shows, for a process that has not read an inventory.
-    package init(presenting device: AvailableDevice, ownerXcodeURL: URL?) {
-        let family = switch DeviceCapabilities.Family(rawValue: device.productFamily) {
+    package init(presenting device: SimulatorDeviceSnapshot, ownerXcodeURL: URL?) {
+        let family = switch device.family {
         case .iPad: "iPad"
         case .tv: "Apple TV"
         case .watch: "Apple Watch"
         case .vision: "Apple Vision"
-        case .iPhone, nil: "iPhone"
+        case .iPhone: "iPhone"
+        case .unknown: ""
         }
-        self.init(identifier: device.identifier, name: device.name, descriptiveName: device.descriptiveName,
+        self.init(identifier: device.id.identifier, name: device.name, descriptiveName: device.descriptiveName,
                   runtimeIdentifier: device.runtimeIdentifier, runtimeName: device.runtimeName, productFamily: family,
-                  state: device.isBooted ? "Booted" : "Shutdown", ownerXcodeURL: ownerXcodeURL,
-                  deviceSetPath: device.deviceSetPath, lastBootDate: device.lastBootDate)
+                  state: device.state, ownerXcodeURL: ownerXcodeURL,
+                  deviceSetPath: device.id.deviceSetPath, lastBootDate: device.lastBootDate)
     }
 }
 
@@ -313,7 +311,7 @@ package enum FallResolution: UInt64 {
 /// Window controllers present this state and report its failures.
 @MainActor @Observable
 package final class DeviceSession {
-    package let device: AvailableDevice
+    package let device: SimulatorDeviceSnapshot
     package let capabilities: DeviceCapabilities
     @ObservationIgnored package let primaryDisplay: any DeviceSessionDisplay
     @ObservationIgnored private var appDisplay: (any DeviceSessionDisplay)?
@@ -438,7 +436,7 @@ package final class DeviceSession {
 
     /// The pasteboard is untouched until a transfer or synchronization starts.
     /// `externalScreenTimeout` defaults to the host's wait for the primary screen.
-    package init(device: AvailableDevice, capabilities: DeviceCapabilities, display: any DeviceSessionDisplay,
+    package init(device: SimulatorDeviceSnapshot, capabilities: DeviceCapabilities, display: any DeviceSessionDisplay,
          tools: DeviceTools, model: DeviceModel? = nil, recordings: RecordingStore = RecordingStore(),
          recordingProcess: ((URL, DeviceTools.ScreenMask) -> Process)? = nil,
          openLog: @escaping (URL) async throws -> Void = { _ in throw SimulatorError.unavailable("This host cannot show a log.") },
@@ -1059,14 +1057,14 @@ package final class DeviceSession {
 
     /// The per-device keyboard preference controls both host typing and the guest keyboard.
     package var connectsHardwareKeyboard: Bool {
-        supportsKeyboard && preferences.connectsHardwareKeyboard(forDevice: device.identity.preferenceIdentifier)
+        supportsKeyboard && preferences.connectsHardwareKeyboard(forDevice: device.id.preferenceIdentifier)
     }
 
     /// Saves the choice before applying it, so a failed change remains selected and can be retried.
     package func toggleHardwareKeyboard() async throws {
         guard canPerformCommands else { return }
-        let connects = !preferences.connectsHardwareKeyboard(forDevice: device.identity.preferenceIdentifier)
-        preferences.setConnectsHardwareKeyboard(connects, forDevice: device.identity.preferenceIdentifier)
+        let connects = !preferences.connectsHardwareKeyboard(forDevice: device.id.preferenceIdentifier)
+        preferences.setConnectsHardwareKeyboard(connects, forDevice: device.id.preferenceIdentifier)
         try await display.setHardwareKeyboardConnected(connects)
     }
 
@@ -1091,7 +1089,7 @@ package final class DeviceSession {
     /// Each failure is reported independently; the app-wide choice is only a fallback.
     package func applyKeyboardSettings(failure: (Error) -> Void) async {
         guard canPerformCommands else { return }
-        do { try await display.setHardwareKeyboardConnected(preferences.connectsHardwareKeyboard(forDevice: device.identity.preferenceIdentifier)) }
+        do { try await display.setHardwareKeyboardConnected(preferences.connectsHardwareKeyboard(forDevice: device.id.preferenceIdentifier)) }
         catch { failure(error) }
         do { try await syncKeyboardLanguage() } catch { failure(error) }
     }
@@ -1264,7 +1262,7 @@ package final class DeviceSession {
 
     /// Reflects a location already applied by the manager without applying it again.
     package func refreshLocationSelection() throws {
-        if let preset = try DeviceLocationPreset.load(for: device.identity.preferenceIdentifier, among: locationScenarios) {
+        if let preset = try DeviceLocationPreset.load(for: device.id.preferenceIdentifier, among: locationScenarios) {
             hasChosenLocation = true
             model.settings.observe(location: preset.selection)
         }
@@ -1278,7 +1276,7 @@ package final class DeviceSession {
         guard !isDisconnected else { return }
         model.settings.observe(locationScenarios: scenarios)
         guard !scenarios.isEmpty, !hasChosenLocation else { return }
-        if let preset = try DeviceLocationPreset.load(for: device.identity.preferenceIdentifier, among: scenarios) {
+        if let preset = try DeviceLocationPreset.load(for: device.id.preferenceIdentifier, among: scenarios) {
             try await use(preset, savesDevicePreset: false)
         } else {
             try await use(preset(for: .saved(among: scenarios)), savesDevicePreset: false)
@@ -1305,7 +1303,7 @@ package final class DeviceSession {
         hasChosenLocation = true
         model.settings.observe(location: preset.selection)
         preset.selection.save()
-        if savesDevicePreset { try preset.save(for: device.identity.preferenceIdentifier) }
+        if savesDevicePreset { try preset.save(for: device.id.preferenceIdentifier) }
         try await send(preset)
     }
 
@@ -1320,7 +1318,7 @@ package final class DeviceSession {
         case .disabled: return .disabled
         case .scenario(let name): return .scenario(name)
         case .custom:
-            let coordinate = try DeviceLocationPreset.customCoordinate(for: device.identity.preferenceIdentifier)
+            let coordinate = try DeviceLocationPreset.customCoordinate(for: device.id.preferenceIdentifier)
             return .custom(latitude: coordinate.latitude, longitude: coordinate.longitude)
         }
     }
@@ -1622,7 +1620,7 @@ package final class DeviceSession {
         guard routesAudio, !isDisconnected else { return }
         do {
             if let route = preferences.recentAudioRoutes(in: scope).first {
-                try preferences.saveAudioRoute(route, forDevice: device.identity.preferenceIdentifier, in: scope)
+                try preferences.saveAudioRoute(route, forDevice: device.id.preferenceIdentifier, in: scope)
             }
             synchronizeAudioRoute(in: scope, failure: failure)
         } catch { failure(error) }
@@ -1639,7 +1637,7 @@ package final class DeviceSession {
             return
         }
         let preferred: [String]
-        do { preferred = try preferences.preferredAudioRoutes(forDevice: device.identity.preferenceIdentifier, in: scope) }
+        do { preferred = try preferences.preferredAudioRoutes(forDevice: device.id.preferenceIdentifier, in: scope) }
         catch { failure(error); return }
         switch state.decision(among: preferred, in: scope) {
         case .current:
@@ -1791,7 +1789,7 @@ package final class DeviceSession {
 
     /// The device's saved choice, if it has one that this device can show.
     private var savedExternalDisplayMode: ExternalDisplayMode? {
-        guard let tag = preferences.externalDisplayTag(forDevice: device.identity.preferenceIdentifier),
+        guard let tag = preferences.externalDisplayTag(forDevice: device.id.preferenceIdentifier),
               let mode = ExternalDisplayMode(rawValue: tag), mode != .carPlay || capabilities.supportsCarPlay else { return nil }
         return mode
     }
@@ -1800,7 +1798,7 @@ package final class DeviceSession {
     /// Retries external-screen discovery when needed. Reports all failures for a choice together.
     package func chooseExternalDisplay(_ mode: ExternalDisplayMode, failure: @escaping @MainActor (Error) -> Void) {
         guard capabilities.supportsExternalDisplays, mode != .carPlay || capabilities.supportsCarPlay else { return }
-        preferences.setExternalDisplayTag(mode.rawValue, forDevice: device.identity.preferenceIdentifier)
+        preferences.setExternalDisplayTag(mode.rawValue, forDevice: device.id.preferenceIdentifier)
         guard canPerformCommands else { return }
         if externalScreenConnection == nil, externalScreenRegistration == nil {
             choiceDuringWait = (mode, failure)

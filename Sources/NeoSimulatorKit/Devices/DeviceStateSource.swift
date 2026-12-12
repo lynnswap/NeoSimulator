@@ -105,7 +105,7 @@ package struct LiveDeviceStateSource: DeviceStateSource {
     private func serviceBackend(for device: InventoryDevice, catalog: BackgroundServiceCatalog) async throws
         -> SimulatorBackgroundServiceBackend
     {
-        guard case .simulator(let simulator) = device, simulator.state == "Booted" else {
+        guard case .simulator(let simulator) = device, simulator.state == .booted else {
             throw DeviceDomainError.unavailable("background-services-unavailable",
                                        "Background services are available only on a booted simulator.")
         }

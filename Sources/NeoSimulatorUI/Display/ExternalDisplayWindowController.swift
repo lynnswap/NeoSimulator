@@ -55,7 +55,7 @@ package final class ExternalDisplayWindowController: NSWindowController, NSWindo
         self.deviceWindow = deviceWindow
         self.preferences = preferences
         self.onClose = onClose
-        let saved = preferences.windowGeometry(forDevice: session.device.identity.preferenceIdentifier, screens: Self.screenFrames,
+        let saved = preferences.windowGeometry(forDevice: session.device.id.preferenceIdentifier, screens: Self.screenFrames,
                                                kind: .externalDisplay)
         savedCenter = saved.center
         savedScale = saved.scale
@@ -350,7 +350,7 @@ package final class ExternalDisplayWindowController: NSWindowController, NSWindo
         guard !closed, let window else { return }
         preferences.setWindowGeometry(center: NSPoint(x: window.frame.midX, y: window.frame.midY),
                                       scale: WindowScale.usable(display.renderScale),
-                                      forDevice: session.device.identity.preferenceIdentifier, screens: Self.screenFrames, kind: .externalDisplay)
+                                      forDevice: session.device.id.preferenceIdentifier, screens: Self.screenFrames, kind: .externalDisplay)
     }
 
     private func disconnect() {

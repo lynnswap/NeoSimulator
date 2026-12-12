@@ -17,10 +17,10 @@ package final class DeviceWindowPresenter: DevicePresenter {
     private let touchPressure = TouchPressure()
     private let tvRemote = TVRemoteController()
     private let cascade = WindowCascade()
-    private let makeWindow: (AvailableDevice) -> DeviceWindow?
+    private let makeWindow: (SimulatorDeviceSnapshot) -> DeviceWindow?
     package let captureOwner = UUID()
 
-    package init(makeWindow: @escaping (AvailableDevice) -> DeviceWindow? = { _ in nil }) {
+    package init(makeWindow: @escaping (SimulatorDeviceSnapshot) -> DeviceWindow? = { _ in nil }) {
         self.makeWindow = makeWindow
         let displays = SimulatorDisplaySet()
         self.displays = displays

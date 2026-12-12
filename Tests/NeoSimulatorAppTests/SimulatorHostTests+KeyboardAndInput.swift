@@ -187,7 +187,7 @@ extension SimulatorHostTests {
         var ended = endedSheets.makeAsyncIterator()
         #expect(await ended.next() == .cancel)
         #expect(replacement.disconnectCount == 1 && display.disconnectCount == 1 && closes == 0)
-        let saved = preferences.windowGeometry(forDevice: session.device.identity.preferenceIdentifier, screens: NSScreen.screens.map(\.frame))
+        let saved = preferences.windowGeometry(forDevice: session.device.id.preferenceIdentifier, screens: NSScreen.screens.map(\.frame))
         #expect(saved.scale.map { WindowScale.matches($0, compactScale) } == true)
         #expect(saved.center == movedCenter)
     }
@@ -398,7 +398,7 @@ extension SimulatorHostTests {
     func testingDevicesHiddenDuringAReadAreNotInWhatItReturns() async throws {
         let (host, device, channel, cleanUp) = try await makeHostWithListedTestingDevice()
         defer { cleanUp() }
-        #expect(try await host.readAvailableDevices().contains { $0.identity == device })
+        #expect(try await host.readAvailableDevices().contains { $0.id == device })
 
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -409,7 +409,7 @@ extension SimulatorHostTests {
         host.toggleShowTestingDevices()
         release.signal()
         try await holding.value
-        #expect(try await !reading.value.contains { $0.identity == device })
+        #expect(try await !reading.value.contains { $0.id == device })
         try await host.stop()
     }
 
@@ -1186,7 +1186,7 @@ extension SimulatorHostTests {
         let pressure: Set = [DeviceCapabilities.touchPressure]
         let watch = TestDisplay(), phone = TestDisplay(), other = TestDisplay(), external = TestDisplay()
         external.displayClass = 1
-        func controller(_ display: TestDisplay, family: DeviceCapabilities.Family,
+        func controller(_ display: TestDisplay, family: SimulatorDeviceFamily,
                         features: Set<String>) throws -> DeviceWindowController {
             try makeController(display, family: family, features: features, preferences: preferences,
                                touchPressure: touchPressure)

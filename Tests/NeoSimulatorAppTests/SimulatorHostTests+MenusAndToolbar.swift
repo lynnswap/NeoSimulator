@@ -347,7 +347,7 @@ extension SimulatorHostTests {
     }
 
     @Test func eachFamilysToolbarHasSimulatorAppsButtons() throws {
-        func items(_ family: DeviceCapabilities.Family, _ features: Set<String>) throws -> [DeviceCommand.ID] {
+        func items(_ family: SimulatorDeviceFamily, _ features: Set<String>) throws -> [DeviceCommand.ID] {
             let controller = try makeController(TestDisplay(), family: family, features: features)
             defer { controller.invalidate() }
             return try #require(controller.window?.toolbar).items.compactMap {
@@ -367,7 +367,7 @@ extension SimulatorHostTests {
         let menus = MenuController(application: nil)
         menus.install()
         defer { NSApp.mainMenu = nil }
-        func visible(_ title: String, _ family: DeviceCapabilities.Family) throws -> [String] {
+        func visible(_ title: String, _ family: SimulatorDeviceFamily) throws -> [String] {
             let menu = try #require(NSApp.mainMenu?.items.first { $0.title == title }?.submenu)
             menus.updateVisibility(in: menu, for: DeviceCapabilities(family: family, runtimeVersion: 0x1B_00_00,
                                                                      supportsFeature: { _ in false }))
@@ -396,7 +396,7 @@ extension SimulatorHostTests {
             menus.updateVisibility(in: menu, for: capabilities)
             return menu.items.filter { !$0.isHidden }.map { $0.isSeparatorItem ? "-" : $0.title }
         }
-        func device(_ family: DeviceCapabilities.Family, _ features: Set<String>) -> DeviceCapabilities {
+        func device(_ family: SimulatorDeviceFamily, _ features: Set<String>) -> DeviceCapabilities {
             DeviceCapabilities(family: family, runtimeVersion: 0x1A_05_00, supportsFeature: { features.contains($0) })
         }
         let vision = device(.vision, [DeviceCapabilities.opticID, DeviceCapabilities.hoverboard])
@@ -918,7 +918,7 @@ extension SimulatorHostTests {
 
     @Test func commandsAndInspectorShareTheStateOfTheirDevice() async throws {
         let device = InventoryDevice.simulator(SimulatorHostDevice(identifier: "test-device", name: "Test iPhone", descriptiveName: "Test iPhone",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted"))
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted))
         let source = ManagerModelSource(devices: [device])
         var events = source.events.makeAsyncIterator()
         let registry = DeviceRegistry(source: source)

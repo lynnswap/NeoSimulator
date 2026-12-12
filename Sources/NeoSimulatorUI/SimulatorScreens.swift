@@ -109,7 +109,7 @@ public final class SimulatorScreens {
 
     package init(
         context: SimulatorContext, allowsDeviceHub: @escaping @Sendable (pid_t, URL?) -> Bool = { _, _ in false },
-        makeWindow: @escaping (AvailableDevice) -> DeviceWindow?
+        makeWindow: @escaping (SimulatorDeviceSnapshot) -> DeviceWindow?
     ) async throws {
         self.context = context
         try await install(

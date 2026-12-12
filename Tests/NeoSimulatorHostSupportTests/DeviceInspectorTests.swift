@@ -400,7 +400,7 @@ import Testing
 
     private static let xcode = URL(fileURLWithPath: "/Applications/FixtureXcode.app")
     private static func simulator(deviceSetPath: String? = "/fixture-device-set", transport: DeviceInspectorTransport) -> DeviceInspector {
-        let item = SimulatorHostDevice(identifier: "sim-udid", name: "Simulator", descriptiveName: "Simulator", runtimeIdentifier: "runtime", runtimeName: "iOS 27.2", productFamily: "iPhone", state: "Booted", ownerXcodeURL: xcode, deviceSetPath: deviceSetPath)
+        let item = SimulatorHostDevice(identifier: "sim-udid", name: "Simulator", descriptiveName: "Simulator", runtimeIdentifier: "runtime", runtimeName: "iOS 27.2", productFamily: "iPhone", state: .booted, ownerXcodeURL: xcode, deviceSetPath: deviceSetPath)
         return DeviceInspector(device: .simulator(item), simulatorXcodeURL: xcode, transport: transport)
     }
     private static func remote(transport: DeviceInspectorTransport) throws -> DeviceInspector {

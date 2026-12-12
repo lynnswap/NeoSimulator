@@ -13,7 +13,7 @@ struct DeviceManagementTests {
 
     @MainActor @Test(.timeLimit(.minutes(1)), arguments: [ReleaseOutcome.acknowledged, .failed, .cancelledCaller])
     func escalationDrainsTheOriginalRendererRelease(_ outcome: ReleaseOutcome) async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(hasRenderer: true,
             nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         let release = PendingRendererRelease()
@@ -50,7 +50,7 @@ struct DeviceManagementTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func forceEscalatesDuringPreparationWithoutStartingALaterNormalShutdown(preparationFails: Bool) async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         let preparing = AsyncStream<CheckedContinuation<Void, any Error>>.makeStream()
@@ -82,7 +82,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancellationReachesAnAcceptedEscalationBeforeItsNativeRequest() async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true,
             nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         var backend = fixture.backend
@@ -110,7 +110,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func forceEscalatesAnOwnedShutdownAndReapsOnlyItsCommand() async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true,
             nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
@@ -129,7 +129,7 @@ struct DeviceManagementTests {
 
     @Test(arguments: [DeviceManagementAction.restart, .erase, .remove])
     func forceDoesNotPreemptShutdownStepsOwnedByOtherActions(_ action: DeviceManagementAction) async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true,
             nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
@@ -150,8 +150,8 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func aHeldChangeToOneDeviceDelaysNeitherAnotherDeviceNorAnyRead() async throws {
-        let first = Self.simulator("A", state: "Booted")
-        let second = Self.simulator("B", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
+        let second = Self.simulator("B", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -187,7 +187,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func workOnADeviceUnderChangeFollowsItInAcceptedOrder() async throws {
-        let first = Self.simulator("A", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -221,8 +221,8 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func aQueuedHostTransitionFollowsEarlierWorkAndFencesLaterCalls() async throws {
-        let first = Self.simulator("A", state: "Booted")
-        let second = Self.simulator("B", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
+        let second = Self.simulator("B", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -259,7 +259,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancellingAQueuedHostTransitionReleasesWhatItFenced() async throws {
-        let first = Self.simulator("A", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -281,8 +281,8 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func anOpenThatMustStartARendererKeepsItsPlaceAheadOfLaterWork() async throws {
-        let first = Self.simulator("A", state: "Booted")
-        let second = Self.simulator("B", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
+        let second = Self.simulator("B", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -358,7 +358,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancellingAnOpenWaitingToStartARendererReleasesWhatItHeld() async throws {
-        let second = Self.simulator("B", state: "Booted")
+        let second = Self.simulator("B", state: .booted)
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -385,7 +385,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func aChangeFollowsTheOperationRunningWhenItArrives() async throws {
-        let device = Self.simulator("A", state: "Booted")
+        let device = Self.simulator("A", state: .booted)
         let fixture = ManagementFixture()
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         let holding = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
@@ -406,7 +406,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func failedEscalationKeepsTheOriginalShutdownAndItsResult() async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -421,7 +421,7 @@ struct DeviceManagementTests {
 
     /// The child may have shut the device down already, unlike a shutdown cancelled before it ran.
     @Test(.timeLimit(.minutes(1))) func aShutdownStoppedAfterItStartedReportsItsUnknownOutcome() async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true)
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
         var events = fixture.events.makeAsyncIterator()
@@ -433,7 +433,7 @@ struct DeviceManagementTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancelledEscalationDoesNotSendAForceRequest() async throws {
-        let device = Self.simulator("A", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("A", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(holdsShutdown: true,
             nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         let controller = SimulatorHostController(rendererApplicationURL: URL(fileURLWithPath: "/Renderer.app"))
@@ -554,7 +554,7 @@ struct DeviceManagementTests {
 
     @Test func failedRendererCleanupPreventsNormalShutdownAndPreservesTheFailure() async throws {
         let fixture = ManagementFixture(hasRenderer: true, failsRelease: true)
-        let report = await fixture.backend.manage(.shutdown, devices: [.simulator(Self.simulator("A", state: "Booted"))])
+        let report = await fixture.backend.manage(.shutdown, devices: [.simulator(Self.simulator("A", state: .booted))])
         let result = try #require(report.results.first)
         #expect((result.error as? HostOperationError)?.identifier == "release-fixture")
         #expect(result.completedSteps.isEmpty)
@@ -564,7 +564,7 @@ struct DeviceManagementTests {
     }
 
     @Test func forceShutdownIsDistinctAndTargetsOnlyTheRequestedDevice() async throws {
-        let device = Self.simulator("simulator-udid", state: "Shutting Down", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("simulator-udid", state: .shuttingDown, features: ["com.apple.dt.coredevice.device.shutdown"])
         let fixture = ManagementFixture(hasRenderer: true, nativeFeatures: [device.inventoryID: ["com.apple.dt.coredevice.device.shutdown"]])
         #expect(InventoryDevice.simulator(device).supports(.forceShutdown))
         #expect(!InventoryDevice.simulator(device).supports(.shutdown))
@@ -576,13 +576,13 @@ struct DeviceManagementTests {
         #expect(await fixture.commands.isEmpty)
 
         let normal = ManagementFixture()
-        let normalDevice = Self.simulator("simulator-udid", state: "Booted")
+        let normalDevice = Self.simulator("simulator-udid", state: .booted)
         let normalResult = await normal.backend.manage(.shutdown, devices: [.simulator(normalDevice)])
         #expect(normalResult.results[0].completedSteps == ["Shut down"])
         #expect(await normal.commands.map(\.arguments) == [["shutdown", "simulator-udid"]])
         #expect(await normal.coreDeviceOperations.isEmpty)
         #expect(!InventoryDevice.simulator(normalDevice).supports(.forceShutdown))
-        let custom = Self.simulator("simulator-udid", state: "Booted", path: "/custom", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let custom = Self.simulator("simulator-udid", state: .booted, path: "/custom", features: ["com.apple.dt.coredevice.device.shutdown"])
         #expect(!InventoryDevice.simulator(custom).supports(.forceShutdown))
         let rejected = await fixture.backend.manage(.forceShutdown, devices: [.simulator(custom)])
         #expect(rejected.results[0].error != nil && rejected.results[0].completedSteps.isEmpty)
@@ -590,7 +590,7 @@ struct DeviceManagementTests {
     }
 
     @Test func forceShutdownRetainsPartialFailureAndContinuesOtherTargets() async throws {
-        let device = Self.simulator("stale-device", state: "Booted", features: ["com.apple.dt.coredevice.device.shutdown"])
+        let device = Self.simulator("stale-device", state: .booted, features: ["com.apple.dt.coredevice.device.shutdown"])
         let other = InventoryDevice.remote(try Self.remote(identifier: "other-command-id", reality: "virtual", features: ["com.apple.dt.coredevice.device.shutdown"]))
         let fixture = ManagementFixture(hasRenderer: true, failsRelease: true,
             virtualFeatures: ["other-command-id": ["com.apple.dt.coredevice.device.shutdown"]])
@@ -605,8 +605,8 @@ struct DeviceManagementTests {
     }
 
     @Test func forceRequestsPrecedeBlockedRendererCleanupAndKeepCleanupFailure() async throws {
-        let first = Self.simulator("A", state: "Booted")
-        let second = Self.simulator("B", state: "Booted")
+        let first = Self.simulator("A", state: .booted)
+        let second = Self.simulator("B", state: .booted)
         let feature: Set<String> = ["com.apple.dt.coredevice.device.shutdown"]
         let fixture = ManagementFixture(hasRenderer: true, holdsRelease: true,
             nativeFeatures: [first.inventoryID: feature, second.inventoryID: feature])
@@ -654,7 +654,7 @@ struct DeviceManagementTests {
 
     @Test func existingRendererRestartKeepsItsWindowAndDoesNotRestartTwice() async throws {
         let fixture = ManagementFixture(hasRenderer: true)
-        let report = await fixture.backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: "Booted"))])
+        let report = await fixture.backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: .booted))])
         #expect(report.results.first?.error == nil)
         #expect(report.results.first?.completedSteps == ["Restarted"])
         #expect(await fixture.restartRequests == 1)
@@ -664,7 +664,7 @@ struct DeviceManagementTests {
 
     @Test func restartWithoutAWindowAwaitsReleaseAndRetainsShutdownWhenBootFails() async throws {
         let fixture = ManagementFixture(hasRenderer: true, restartHasWindow: false, failingCommand: "boot")
-        let report = await fixture.backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: "Booted", path: "/testing"))])
+        let report = await fixture.backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: .booted, path: "/testing"))])
         let result = try #require(report.results.first)
         #expect(result.error != nil)
         #expect(!result.didStartSimulator)
@@ -678,7 +678,7 @@ struct DeviceManagementTests {
         let fixture = ManagementFixture(hasRenderer: true, restartHasWindow: false)
         var backend = fixture.backend
         backend.attach = { _, _ in throw HostOperationError.io("attach", "Display failed") }
-        let report = await backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: "Booted"))])
+        let report = await backend.manage(.restart, devices: [.simulator(Self.simulator("A", state: .booted))])
         let result = try #require(report.results.first)
         #expect(result.error != nil && result.didStartSimulator)
         #expect(result.recordingDisplayCleanup(.success(())).didStartSimulator)
@@ -753,7 +753,7 @@ struct DeviceManagementTests {
         while await controller.waitingOperations != count { try await Task.sleep(for: .milliseconds(10)) }
     }
 
-    private static func simulator(_ identifier: String, state: String = "Shutdown", path: String? = nil,
+    private static func simulator(_ identifier: String, state: SimulatorDeviceState = .shutDown, path: String? = nil,
                                   family: String = "iPhone", pairIDs: Set<String> = [], isAvailable: Bool = true,
                                   features: Set<String> = []) -> SimulatorHostDevice {
         SimulatorHostDevice(identifier: identifier, name: identifier, descriptiveName: identifier,

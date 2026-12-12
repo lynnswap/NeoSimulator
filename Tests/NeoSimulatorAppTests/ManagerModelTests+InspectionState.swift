@@ -142,7 +142,7 @@ extension ManagerModelTests {
     @Test func unsupportedIsDistinctFromFailedAndFromNotYetAvailable() async throws {
         let plist = #"{ "dev.example.kept" = { CFBundleIdentifier = "dev.example.kept"; CFBundleDisplayName = Kept; }; }"#
         let custom = simulator(deviceSet: "/custom")
-        let (source, registry) = listing(simulator(state: "Shutdown"), custom, response: plist)
+        let (source, registry) = listing(simulator(state: .shutDown), custom, response: plist)
         var events = source.events.makeAsyncIterator()
         let model = try #require(registry.device(for: simulator().id)), customModel = try #require(registry.device(for: custom.id))
         let groups: DeviceStateGroups = [.applications, .configurationProfiles, .provisioningProfiles, .reports]
@@ -160,7 +160,7 @@ extension ManagerModelTests {
         await registry.finishReading()
         #expect(model.inspection.applications.map(\.name) == ["Kept"] && model.inspection.status(of: .applications) == .current)
 
-        registry.apply(DeviceInventorySnapshot(devices: [simulator(state: "Shutdown"), custom], issues: []))
+        registry.apply(DeviceInventorySnapshot(devices: [simulator(state: .shutDown), custom], issues: []))
         registry.revalidate()
         await registry.finishReading()
         #expect(model.inspection.applications.map(\.name) == ["Kept"] && !model.inspection.canRead(.applications))
@@ -403,7 +403,7 @@ extension ManagerModelTests {
         func device(_ id: String, family: String = "Apple Watch", set: String? = nil,
                     pairs: Set<String> = [], capabilities: Set<String> = [feature], available: Bool = true) -> SimulatorHostDevice {
             SimulatorHostDevice(identifier: id, name: id, descriptiveName: id,
-                runtimeIdentifier: "runtime-\(id)", runtimeName: "OS", productFamily: family, state: "Shutdown",
+                runtimeIdentifier: "runtime-\(id)", runtimeName: "OS", productFamily: family, state: .shutDown,
                 deviceSetPath: set, deviceTypeIdentifier: "type-\(id)", isAvailable: available,
                 capabilities: capabilities, pairIdentifiers: pairs)
         }
@@ -857,7 +857,7 @@ extension ManagerModelTests {
     @Test func forceCanJoinNormalShutdownWithoutTheOriginalRequestUnlockingIt() async throws {
         let device = simulator()
         let other = InventoryDevice.simulator(SimulatorHostDevice(identifier: "other", name: "Other Phone", descriptiveName: "Other Phone",
-            runtimeIdentifier: "test-runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted"))
+            runtimeIdentifier: "test-runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted))
         let source = ManagerModelSource(devices: [device, other], holdsManagement: true)
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source)
@@ -930,7 +930,7 @@ extension ManagerModelTests {
         manager.manage(.restart, devices: [second, remote])
         #expect(await events.next() == .manage(.restart, [second.id, remote.id]))
         #expect(manager.managingDeviceIDs == [first.id, second.id, remote.id])
-        let restarting = simulator(deviceSet: "/second", state: "Booting")
+        let restarting = simulator(deviceSet: "/second", state: .booting)
         let updatedRemote = inspectedRemote(features: [])
         await source.setDevices([first, restarting, third, updatedRemote])
         await source.holdInventoryReads(.coreDevice)
@@ -1045,7 +1045,7 @@ extension ManagerModelTests {
 
     @Test func stalledScreenOpenDoesNotBlockAnotherDeviceAndCancellationStaysPerDevice() async throws {
         let running = simulator()
-        let stopped = simulator(deviceSet: "/other-set", state: "Shutdown")
+        let stopped = simulator(deviceSet: "/other-set", state: .shutDown)
         let source = ManagerModelSource(devices: [running, stopped])
         defer {
             Task {
@@ -1165,7 +1165,7 @@ extension ManagerModelTests {
         manager.closeDevice(device.id, keepingDeviceRunning: false, after: Task { for await _ in cleanup.stream { break } })
         // The inventory still reports the device running while its close waits for the screen's cleanup.
         manager.openDevice(device.id)
-        await source.setDevices([simulator(state: "Shutdown")])
+        await source.setDevices([simulator(state: .shutDown)])
         cleanup.continuation.yield(())
         #expect(await events.next() == .close(device.id))
         #expect(await events.next() == .open(device.id))
@@ -1439,7 +1439,7 @@ extension ManagerModelTests {
         #expect(model.settings.appearance == .dark)
         #expect(await source.readCount == 2)
 
-        await source.setDevices([simulator(name: "Renamed Phone", state: "Shutdown")])
+        await source.setDevices([simulator(name: "Renamed Phone", state: .shutDown)])
         try await registry.refresh()
         #expect(!model.canInspectSettings && model.settings.appearance == .dark)
         await source.setDevices([renamed])
@@ -1631,7 +1631,7 @@ extension ManagerModelTests {
         #expect(form.boldText && form.appearance == .dark && form.textSize == confirmedSize)
         try await wait { control.doubleValue == confirmedSize }
 
-        await source.setDevices([simulator(state: "Shutdown")])
+        await source.setDevices([simulator(state: .shutDown)])
         await manager.refresh()
         #expect(panel.content == .unavailable)
         toggle.wrappedValue = false

@@ -532,7 +532,7 @@ package actor SimulatorHostController {
                 return {
                     try await Self.openDeviceHub(
                         boot: {
-                            if bootIfNeeded && device.state == "Shutdown" {
+                            if bootIfNeeded && device.state == .shutDown {
                                 let output = try await SystemCommandRunner().runCancellable(
                                     .simctl(
                                         xcodeURL: xcode.applicationURL,
@@ -689,7 +689,7 @@ package actor SimulatorHostController {
             let devices = try await Self.connectionCatalog(for: connection.deviceID, cachedDevices: cached?.devices) {
                 try await self.deviceCatalog(xcode: xcode)
             }
-            guard devices.contains(where: { $0.inventoryID == connection.deviceID && $0.state == "Booted" }) else {
+            guard devices.contains(where: { $0.inventoryID == connection.deviceID && $0.state == .booted }) else {
                 return
             }
             // The screen may have closed or moved while this waited for the device's earlier opens.
@@ -719,7 +719,7 @@ package actor SimulatorHostController {
     ) async throws -> Bool {
         try await connectionTracker.synchronize(
             observations: connections,
-            runningDeviceIdentifiers: Set(catalog.devices.filter { $0.state == "Booted" }.map(\.inventoryID)),
+            runningDeviceIdentifiers: Set(catalog.devices.filter { $0.state == .booted }.map(\.inventoryID)),
             changingDeviceIdentifiers: catalog.changingDevices,
             testingDeviceSetPath: SimulatorDeviceSets.testingPath(),
             isCancelled: { self.isCancelledScreenConnection($0) }
@@ -812,7 +812,7 @@ package actor SimulatorHostController {
 
     package nonisolated(nonsending) static func connectionCatalog(for deviceID: DeviceInventoryID, cachedDevices: [SimulatorHostDevice]?,
                                   readCatalog: () async throws -> [SimulatorHostDevice]) async throws -> [SimulatorHostDevice] {
-        if let cachedDevices, cachedDevices.contains(where: { $0.inventoryID == deviceID && $0.state == "Booted" }) {
+        if let cachedDevices, cachedDevices.contains(where: { $0.inventoryID == deviceID && $0.state == .booted }) {
             return cachedDevices
         }
         // Xcodes are polled sequentially, so another catalog may observe a boot that this snapshot predates.

@@ -3,10 +3,35 @@ import AppKit
 import Observation
 import SwiftUI
 
+private extension SimulatorDeviceSnapshot {
+    var isBooted: Bool { state == .booted }
+    var canOpen: Bool { state == .shutDown || isBooted }
+
+    var symbolName: String {
+        switch family {
+        case .iPad: "ipad"
+        case .tv: "appletv"
+        case .watch: "applewatch"
+        case .vision: "visionpro"
+        case .iPhone, .unknown: "iphone"
+        }
+    }
+
+    var stateLabel: String {
+        switch state {
+        case .shutDown: "Shut Down"
+        case .booting: "Starting…"
+        case .booted: "Running"
+        case .shuttingDown: "Shutting Down…"
+        case .unknown: "Unavailable"
+        }
+    }
+}
+
 @MainActor
 package protocol DeviceBrowserSource: AnyObject {
     /// What the device sets last reported, which waits for nothing.
-    func availableSimulatorDevices() -> [AvailableDevice]
+    func availableSimulatorDevices() -> [SimulatorDeviceSnapshot]
     /// Reads the device sets again, so that `availableSimulatorDevices()` returns what they report now.
     func reloadSimulatorDevices() async throws
     func openSimulator(withIdentifier identifier: SimulatorDeviceIdentifier) async throws
@@ -15,7 +40,7 @@ package protocol DeviceBrowserSource: AnyObject {
 @MainActor @Observable
 package final class DeviceBrowserModel {
     private weak var source: (any DeviceBrowserSource)?
-    package private(set) var devices: [AvailableDevice] = []
+    package private(set) var devices: [SimulatorDeviceSnapshot] = []
     package private(set) var opening: Set<SimulatorDeviceIdentifier> = []
     package var errorMessage: String?
     package var search = "" {
@@ -23,7 +48,7 @@ package final class DeviceBrowserModel {
     }
     package struct RuntimeSection: Identifiable {
         package let id: String
-        package let devices: [AvailableDevice]
+        package let devices: [SimulatorDeviceSnapshot]
     }
     package private(set) var sections: [RuntimeSection] = []
     package var showsError: Bool {
@@ -71,11 +96,11 @@ package final class DeviceBrowserModel {
     }
 
     @discardableResult
-    package func open(_ device: AvailableDevice) -> Task<Void, Never>? {
-        guard let source, device.canOpen, opening.insert(device.identity).inserted else { return nil }
+    package func open(_ device: SimulatorDeviceSnapshot) -> Task<Void, Never>? {
+        guard let source, device.canOpen, opening.insert(device.id).inserted else { return nil }
         return Task {
-            defer { opening.remove(device.identity); refresh() }
-            do { try await source.openSimulator(withIdentifier: device.identity) }
+            defer { opening.remove(device.id); refresh() }
+            do { try await source.openSimulator(withIdentifier: device.id) }
             catch is CancellationError {}
             catch { errorMessage = error.localizedDescription }
         }
@@ -121,7 +146,7 @@ package struct DeviceBrowserView: View {
                 List {
                     ForEach(model.sections) { section in
                         Section(section.id) {
-                            ForEach(section.devices, id: \.identity) { device in
+                            ForEach(section.devices) { device in
                                 HStack(spacing: 14) {
                                     Image(systemName: device.symbolName)
                                         .font(.title2)
@@ -136,7 +161,7 @@ package struct DeviceBrowserView: View {
                                         }
                                     }
                                     Spacer()
-                                    if model.opening.contains(device.identity) {
+                                    if model.opening.contains(device.id) {
                                         ProgressView().controlSize(.small)
                                     } else {
                                         Button(device.isBooted ? "Open" : "Start") { model.open(device) }
@@ -147,7 +172,7 @@ package struct DeviceBrowserView: View {
                                 .contextMenu {
                                     Button("Copy Device Identifier") {
                                         NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(device.id, forType: .string)
+                                        NSPasteboard.general.setString(device.id.identifier, forType: .string)
                                     }
                                 }
                             }
@@ -207,24 +232,24 @@ package final class DeviceBrowserWindowController: NSWindowController {
 @MainActor
 private final class PreviewDeviceCatalog: DeviceBrowserSource {
     static let populated = PreviewDeviceCatalog(devices: [
-        device("phone", "iPhone 17 Pro", runtime: "iOS 27.0", state: 3),
-        device("tablet", "iPad Pro 13-inch", runtime: "iOS 27.0", state: 1),
-        device("older", "iPhone 16", runtime: "iOS 26.5", state: 1),
+        device("phone", "iPhone 17 Pro", runtime: "iOS 27.0", state: .booted),
+        device("tablet", "iPad Pro 13-inch", runtime: "iOS 27.0", state: .shutDown),
+        device("older", "iPhone 16", runtime: "iOS 26.5", state: .shutDown),
     ])
     static let empty = PreviewDeviceCatalog(devices: [])
-    private static func device(_ id: String, _ name: String, runtime: String, state: UInt) -> AvailableDevice {
-        AvailableDevice(identifier: id, name: name, descriptiveName: "\(runtime) - \(name)",
+    private static func device(_ id: String, _ name: String, runtime: String, state: SimulatorDeviceState) -> SimulatorDeviceSnapshot {
+        SimulatorDeviceSnapshot(id: SimulatorDeviceIdentifier(id), name: name, descriptiveName: "\(runtime) - \(name)",
                         runtimeIdentifier: runtime, runtimeName: runtime,
-                        productFamily: name.hasPrefix("iPad") ? 2 : 1, deviceTypeName: name, state: state)
+                        family: name.hasPrefix("iPad") ? .iPad : .iPhone, modelName: name, state: state)
     }
-    var devices: [AvailableDevice]
-    init(devices: [AvailableDevice]) { self.devices = devices }
-    func availableSimulatorDevices() -> [AvailableDevice] { devices }
+    var devices: [SimulatorDeviceSnapshot]
+    init(devices: [SimulatorDeviceSnapshot]) { self.devices = devices }
+    func availableSimulatorDevices() -> [SimulatorDeviceSnapshot] { devices }
     func reloadSimulatorDevices() async throws {}
     func openSimulator(withIdentifier identifier: SimulatorDeviceIdentifier) async throws {
         devices = devices.map {
             var device = $0
-            if device.identity == identifier { device.state = 3 }
+            if device.id == identifier { device.state = .booted }
             return device
         }
     }

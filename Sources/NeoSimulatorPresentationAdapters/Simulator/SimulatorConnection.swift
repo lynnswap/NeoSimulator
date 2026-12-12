@@ -191,7 +191,7 @@ package final class SimulatorConnection: SimulatorDisplay {
         throw SimulatorError.unavailable("Timed out waiting for the app resizing screen.")
     }
 
-    package var isBooted: Bool { !disconnected && device.state == 3 }
+    package var isBooted: Bool { !disconnected && device.record.simulatorState == .booted }
 
     package func waitForGuestStartup() async throws { try await device.waitForStartup { _ in } }
 

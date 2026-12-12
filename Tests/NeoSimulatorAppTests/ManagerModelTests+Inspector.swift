@@ -553,8 +553,8 @@ extension ManagerModelTests {
         let first = simulator(deviceSet: "/first", name: "First Phone")
         let second = simulator(deviceSet: "/second", name: "Second Phone")
         let source = ManagerModelSource(devices: [
-            simulator(deviceSet: "/first", name: first.name, state: "Shutdown"),
-            simulator(deviceSet: "/second", name: second.name, state: "Shutdown"),
+            simulator(deviceSet: "/first", name: first.name, state: .shutDown),
+            simulator(deviceSet: "/second", name: second.name, state: .shutDown),
         ])
         await source.skipSettingsReads()
         await source.holdServiceReads()

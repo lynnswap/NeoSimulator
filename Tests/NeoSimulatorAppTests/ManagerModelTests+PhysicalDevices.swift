@@ -236,14 +236,14 @@ extension ManagerModelTests {
         let duo = "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
         let source = ManagerModelSource(devices: [
             .simulator(SimulatorHostDevice(identifier: "phone", name: "iPhone Duo Clone", descriptiveName: "Phone",
-                runtimeIdentifier: "ios", runtimeName: "iOS 27.2", productFamily: "iPhone", state: "Shutdown",
+                runtimeIdentifier: "ios", runtimeName: "iOS 27.2", productFamily: "iPhone", state: .shutDown,
                 deviceTypeIdentifier: "com.apple.CoreSimulator.SimDeviceType.iPhone-17")),
             .simulator(SimulatorHostDevice(identifier: "renamed", name: "Review Device", descriptiveName: "Renamed",
-                runtimeIdentifier: "duo-ios", runtimeName: "iOS 27.2", productFamily: "iPhone", state: "Shutdown",
+                runtimeIdentifier: "duo-ios", runtimeName: "iOS 27.2", productFamily: "iPhone", state: .shutDown,
                 deviceTypeIdentifier: duo)),
             // A catalog that lacks the device type leaves the family empty.
             .simulator(SimulatorHostDevice(identifier: "unavailable", name: "Unavailable Device", descriptiveName: "Unavailable",
-                runtimeIdentifier: "duo-ios", runtimeName: "iOS 27.2", productFamily: "", state: "Shutdown",
+                runtimeIdentifier: "duo-ios", runtimeName: "iOS 27.2", productFamily: "", state: .shutDown,
                 deviceTypeIdentifier: duo, isAvailable: false)),
             .remote(CoreDeviceInventoryRecord(identifier: "physical", udid: nil, reality: "physical", reportedName: "Desk Phone",
                 modelIdentifier: "iPhone19,4", modelName: "iPhone Duo", cpuType: nil, platform: "iOS", osVersion: nil, osBuild: nil,
@@ -307,7 +307,7 @@ extension ManagerModelTests {
         _ = NSApplication.shared
         let device =
             ["Booted", "Shutdown"].contains(state)
-            ? simulator(state: state)
+            ? simulator(state: state == "Booted" ? .booted : .shutDown)
             : inspectedRemote(
                 pairingState: state,
                 features: state == "paired" ? ["renamedevice", "rebootdevice", "unpairdevice"] : [])
@@ -343,7 +343,7 @@ extension ManagerModelTests {
                 SimulatorHostDevice(
                     identifier: "watch", name: "Watch", descriptiveName: "Watch",
                     runtimeIdentifier: "watch-runtime", runtimeName: "watchOS", productFamily: "Apple Watch",
-                    state: "Booted", pairIdentifiers: ["pair"]))
+                    state: .booted, pairIdentifiers: ["pair"]))
             await source.setDevices([device, watch])
             await manager.refresh()
             let window = NSWindow(
@@ -632,14 +632,14 @@ extension ManagerModelTests {
 
     @Test func pairedCanvasLinkUsesFreshInventoryAndTheExistingExplicitOpenRoute() async throws {
         let pairedID = DeviceInventoryID.simulator(udid: "watch", deviceSetPath: "/custom")
-        func phone(active: Bool = true, state: String = "Booted") -> InventoryDevice {
+        func phone(active: Bool = true, state: SimulatorDeviceState = .booted) -> InventoryDevice {
             .simulator(SimulatorHostDevice(identifier: "phone", name: "Phone", descriptiveName: "Phone",
                 runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: state,
                 deviceSetPath: "/custom", pairIdentifiers: ["pair"], activePairedDeviceID: active ? pairedID : nil))
         }
         func watch(_ name: String, set: String? = "/custom") -> InventoryDevice {
             .simulator(SimulatorHostDevice(identifier: "watch", name: name, descriptiveName: name,
-                runtimeIdentifier: "runtime", runtimeName: "watchOS", productFamily: "Apple Watch", state: "Shutdown",
+                runtimeIdentifier: "runtime", runtimeName: "watchOS", productFamily: "Apple Watch", state: .shutDown,
                 deviceSetPath: set, pairIdentifiers: ["pair"]))
         }
         let source = ManagerModelSource(devices: [phone(), watch("Companion"), watch("Other Set", set: nil)])
@@ -659,7 +659,7 @@ extension ManagerModelTests {
         #expect(manager.activePairedDevice(for: phone().id) == nil)
         manager.openActivePairedDevice(for: phone().id)
         #expect(!manager.isBusy)
-        await source.setDevices([phone(state: "Shutdown"), watch("Renamed Companion")])
+        await source.setDevices([phone(state: .shutDown), watch("Renamed Companion")])
         await manager.refresh()
         #expect(manager.activePairedDevice(for: phone().id) == nil)
         try await manager.quitRenderer(keepingDevicesRunning: true)
@@ -670,7 +670,7 @@ extension ManagerModelTests {
         func device(_ id: String, family: String, set: String? = nil, pairs: Set<String> = ["pair"]) -> SimulatorHostDevice {
             SimulatorHostDevice(identifier: id, name: id, descriptiveName: id,
                 runtimeIdentifier: "runtime", runtimeName: family == "Apple Watch" ? "watchOS" : "iOS",
-                productFamily: family, state: "Shutdown", deviceSetPath: set,
+                productFamily: family, state: .shutDown, deviceSetPath: set,
                 deviceTypeIdentifier: "model",
                 capabilities: ["com.apple.coredevice.feature.companiondevicepairing"], pairIdentifiers: pairs)
         }

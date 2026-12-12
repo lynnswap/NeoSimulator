@@ -69,7 +69,7 @@ extension SimulatorHostTests {
 
     @Test func pasteboardTransfersNeedADeviceThatExchangesItsPasteboard() throws {
         let get = DeviceCommand.command(.getPasteboard), send = DeviceCommand.command(.sendPasteboard)
-        func availability(_ family: DeviceCapabilities.Family, features: Set<String> = [DeviceCapabilities.pasteboard],
+        func availability(_ family: SimulatorDeviceFamily, features: Set<String> = [DeviceCapabilities.pasteboard],
                           _ change: (DeviceWindowController, TestDisplay) -> Void = { _, _ in }) throws -> [Bool] {
             let display = TestDisplay()
             let controller = try makeController(display, family: family, features: features)
@@ -77,10 +77,10 @@ extension SimulatorHostTests {
             change(controller, display)
             return [get, send].flatMap { [$0.isSupported(controller.session.capabilities), $0.isEnabled(controller)] }
         }
-        for family in [DeviceCapabilities.Family.iPhone, .iPad, .vision] {
+        for family in [SimulatorDeviceFamily.iPhone, .iPad, .vision] {
             #expect(try availability(family) == [true, true, true, true])
         }
-        for family in [DeviceCapabilities.Family.tv, .watch] {
+        for family in [SimulatorDeviceFamily.tv, .watch] {
             #expect(try availability(family) == [true, false, true, false])
         }
         #expect(try availability(.iPhone, features: []) == [true, false, true, false])
@@ -196,7 +196,7 @@ extension SimulatorHostTests {
         defer { pasteboard.releaseGlobally() }
         var sessions: [DeviceSession] = []
         let sync = PasteboardSync(preferences: MemoryPreferences()) { sessions }
-        func start(_ family: DeviceCapabilities.Family = .iPhone, features: Set<String> = [DeviceCapabilities.pasteboard],
+        func start(_ family: SimulatorDeviceFamily = .iPhone, features: Set<String> = [DeviceCapabilities.pasteboard],
                    _ change: (TestDisplay) -> Void = { _ in }) throws -> (DeviceSession, TestDisplay) {
             let display = TestDisplay()
             change(display)
@@ -230,7 +230,7 @@ extension SimulatorHostTests {
         defer { pasteboard.releaseGlobally() }
         var sessions: [DeviceSession] = []
         let sync = PasteboardSync(preferences: MemoryPreferences()) { sessions }
-        func add(_ family: DeviceCapabilities.Family) throws -> (DeviceSession, TestDisplay) {
+        func add(_ family: SimulatorDeviceFamily) throws -> (DeviceSession, TestDisplay) {
             let display = TestDisplay()
             let session = try makeSession(display, family: family, features: [DeviceCapabilities.pasteboard],
                                           pasteboard: pasteboard, pasteboardSync: sync)

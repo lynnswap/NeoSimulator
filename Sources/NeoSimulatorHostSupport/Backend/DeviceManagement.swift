@@ -91,14 +91,14 @@ extension InventoryDevice {
         switch self {
         case .simulator(let device):
             switch action {
-            case .rename, .remove: return !["Booting", "Shutting Down"].contains(device.state)
-            case .clone, .erase: return device.isAvailable && ["Booted", "Shutdown"].contains(device.state)
-            case .start: return device.isAvailable && device.state == "Shutdown"
-            case .shutdown: return ["Booted", "Booting"].contains(device.state)
+            case .rename, .remove: return ![.booting, .shuttingDown].contains(device.state)
+            case .clone, .erase: return device.isAvailable && [.booted, .shutDown].contains(device.state)
+            case .start: return device.isAvailable && device.state == .shutDown
+            case .shutdown: return [.booted, .booting].contains(device.state)
             case .forceShutdown:
-                return device.deviceSetPath == nil && ["Booted", "Booting", "Shutting Down"].contains(device.state)
+                return device.deviceSetPath == nil && [.booted, .booting, .shuttingDown].contains(device.state)
                     && device.capabilities.contains("com.apple.dt.coredevice.device.shutdown")
-            case .restart: return device.isAvailable && device.state == "Booted"
+            case .restart: return device.isAvailable && device.state == .booted
             case .pair: return device.isAvailable && ["Apple Watch", "iPhone"].contains(device.productFamily)
             case .unpair: return device.productFamily == "Apple Watch" && !device.pairIdentifiers.isEmpty
             case .unpairCompanion(let identifiers):
@@ -412,7 +412,7 @@ package struct DeviceManagementBackend: Sendable {
                     if arguments.first == "boot" { didStartSimulator = true }
                     return output
                 }
-                let usesRestart: Bool = action == .restart || (action == .erase && device.state == "Booted")
+                let usesRestart: Bool = action == .restart || (action == .erase && device.state == .booted)
                 var handledByRenderer = false
                 if usesRestart, let renderer = resolved.renderer {
                     handledByRenderer = try await restart(renderer, device.inventoryID, action == .erase)
@@ -436,7 +436,7 @@ package struct DeviceManagementBackend: Sendable {
                     case .shutdown:
                         return await finishShutdown(resolved, completedSteps: completed)
                     case .restart, .erase, .remove:
-                        let wasRunning = ["Booted", "Booting"].contains(device.state)
+                        let wasRunning = [.booted, .booting].contains(device.state)
                         if wasRunning { _ = try await command(["shutdown", identifier], step: "Shut down") }
                         var eraseFailure: (any Error)?
                         if action == .erase {

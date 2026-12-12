@@ -11,7 +11,7 @@ struct DeviceInventoryTests {
     @Test func nativeInventoryKeepsUnavailableDevicesAndPairIdentityInTheirOwnSet() throws {
         func record(_ id: String, family: String, available: Bool) -> SimulatorInventorySnapshot.Device {
             .init(identifier: id, name: id, runtimeIdentifier: "runtime", runtimeName: "OS",
-                  productFamily: family, state: "Shutdown", modelIdentifier: "model", deviceTypeIdentifier: "type",
+                  productFamily: family, state: 1, modelIdentifier: "model", deviceTypeIdentifier: "type",
                   isAvailable: available, lastUsedAt: Date(timeIntervalSinceReferenceDate: 10), dataPath: nil)
         }
         let snapshot = SimulatorInventorySnapshot(devices: [
@@ -36,7 +36,7 @@ struct DeviceInventoryTests {
     @Test func everySpellingOfASimulatorIsTheSameIdentity() throws {
         let canonical = DeviceInventoryID.simulator(udid: "ABC-DEF", deviceSetPath: "/tmp/Fixture")
         let device = InventoryDevice.simulator(SimulatorHostDevice(identifier: "abc-def", name: "Fixture", descriptiveName: "Fixture",
-            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: "Booted", deviceSetPath: "/tmp/Fixture/"))
+            runtimeIdentifier: "runtime", runtimeName: "iOS", productFamily: "iPhone", state: .booted, deviceSetPath: "/tmp/Fixture/"))
         let address = DeviceAddress(identifier: "abc-def", deviceSetPath: "/tmp/Fixture")
         let spellings: [DeviceInventoryID] = [
             .simulator(udid: "abc-def", deviceSetPath: "/tmp/Other/../Fixture/"),
@@ -139,8 +139,8 @@ struct DeviceInventoryTests {
     }
 
     @Test func simulatorInventoryKeepsUnavailableAndOrphanedRuntimesWithoutChangingLaunchCandidates() throws {
-        let launchCandidates = try SimulatorDeviceCatalog.decode(Self.simulatorJSON)
-        let inventory = try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: "/testing", includeUnavailable: true)
+        let launchCandidates = SimulatorDeviceCatalog.devices(in: Self.catalog())
+        let inventory = SimulatorDeviceCatalog.devices(in: Self.catalog(), deviceSetPath: "/testing", includeUnavailable: true)
         #expect(launchCandidates.map(\.identifier) == ["ready"])
         #expect(Set(inventory.map(\.identifier)) == ["ready", "unavailable", "orphan"])
         #expect(inventory.allSatisfy { $0.deviceSetPath == "/testing" })
@@ -158,11 +158,8 @@ struct DeviceInventoryTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let createdAt = try #require(directory.resourceValues(forKeys: [.creationDateKey]).creationDate)
-        var catalog = try #require(JSONSerialization.jsonObject(with: Self.simulatorJSON) as? [String: Any])
-        var devices = try #require(catalog["devices"] as? [String: [[String: Any]]])
-        devices["runtime"]?[0]["dataPath"] = directory.appending(path: "data").path
-        catalog["devices"] = devices
-        let decoded = try SimulatorDeviceCatalog.decode(JSONSerialization.data(withJSONObject: catalog))
+        let catalog = Self.catalog(dataPath: directory.appending(path: "data").path)
+        let decoded = SimulatorDeviceCatalog.devices(in: catalog)
         let device = try #require(decoded.first)
         #expect(device.lastUsedAt == nil && device.createdAt == createdAt)
         let simulators = DeviceInventorySnapshot(devices: [.simulator(device)], issues: [])
@@ -172,13 +169,11 @@ struct DeviceInventoryTests {
     }
 
     @Test func activePairingUsesTheOppositeDeviceInTheSameSetWithoutDiscardingOtherPairs() throws {
-        var catalog = try #require(JSONSerialization.jsonObject(with: Self.simulatorJSON) as? [String: Any])
-        catalog["pairs"] = [
-            "active": ["watch": ["udid": "unavailable"], "phone": ["udid": "ready"], "state": "(active, disconnected)"],
-            "inactive": ["watch": ["udid": "orphan"], "phone": ["udid": "ready"], "state": "(inactive, connected)"],
-        ]
-        let data = try JSONSerialization.data(withJSONObject: catalog)
-        let devices = try SimulatorDeviceCatalog.decode(data, deviceSetPath: "/testing", includeUnavailable: true)
+        let catalog = Self.catalog(pairs: [
+            .init(identifier: "active", watch: "unavailable", phone: "ready", isActive: true),
+            .init(identifier: "inactive", watch: "orphan", phone: "ready", isActive: false),
+        ])
+        let devices = SimulatorDeviceCatalog.devices(in: catalog, deviceSetPath: "/testing", includeUnavailable: true)
         let phone = try #require(devices.first { $0.identifier == "ready" })
         let watch = try #require(devices.first { $0.identifier == "unavailable" })
         #expect(phone.activePairedDeviceID == .simulator(udid: watch.identifier, deviceSetPath: "/testing"))
@@ -188,10 +183,7 @@ struct DeviceInventoryTests {
         let copied = phone.inventoryCopy(ownerXcodeURL: URL(fileURLWithPath: "/Applications/Owner.app"), capabilities: ["feature"])
         #expect(copied.activePairedDeviceID == phone.activePairedDeviceID)
         #expect(copied.capabilities == ["feature"])
-        // Older catalogs and unavailable pair records do not establish an active relationship.
-        #expect(try SimulatorDeviceCatalog.decode(Self.simulatorJSON).first?.activePairedDeviceID == nil)
-        catalog["pairs"] = ["unknown": ["watch": ["udid": "unavailable"], "phone": ["udid": "ready"], "state": "(unavailable)"]]
-        #expect(try SimulatorDeviceCatalog.decode(JSONSerialization.data(withJSONObject: catalog), includeUnavailable: true)
+        #expect(SimulatorDeviceCatalog.devices(in: Self.catalog(), includeUnavailable: true)
             .allSatisfy { $0.activePairedDeviceID == nil })
     }
 
@@ -204,8 +196,8 @@ struct DeviceInventoryTests {
         let command = try held.command(then: "", policy: .cancellable)
         let reading = Task {
             return try await SimulatorInventoryReader(installations: [URL(fileURLWithPath: "/Applications/Xcode.app")], testingDeviceSetPath: nil) { xcode, path in
-                try await SimulatorDeviceCatalog.decode(reads.run(command).stdout, deviceSetPath: path,
-                                                       includeUnavailable: true, catalogXcodeURL: xcode)
+                _ = try await reads.run(command)
+                return SimulatorDeviceCatalog.devices(in: Self.catalog(), deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
             }.read()
         }
         let identifier = try #require(try await held.waitUntilStarted(1).first)
@@ -260,13 +252,8 @@ struct DeviceInventoryTests {
         let older = URL(fileURLWithPath: "/Applications/Xcode-Old.app")
         let snapshot = try await SimulatorInventoryReader(installations: [newer, older], testingDeviceSetPath: "/testing") { xcode, path in
             if xcode == newer, path != nil { throw DeviceIOError.io("testing-inventory", "fixture testing set unavailable") }
-            if xcode == older, path == nil {
-                return try SimulatorDeviceCatalog.decode(Data(String(decoding: Self.simulatorJSON, as: UTF8.self).replacingOccurrences(
-                    of: "\"name\":\"Unavailable\",\"state\":\"Shutdown\",\"isAvailable\":false",
-                    with: "\"name\":\"Unavailable\",\"state\":\"Shutdown\",\"isAvailable\":true").utf8),
-                    deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
-            }
-            return try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
+            let catalog = Self.catalog(watchAvailable: xcode == older && path == nil)
+            return SimulatorDeviceCatalog.devices(in: catalog, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
         }.read()
         #expect(snapshot.devices.count == 6)
         #expect(Set(snapshot.devices.map(\.id)).count == 6)
@@ -297,7 +284,7 @@ struct DeviceInventoryTests {
                 if fails { throw DeviceIOError.io("boot-identity", "unavailable") }
                 return ["ready": boot, "unavailable": boot]
             }, readCatalog: { xcode, path in
-                try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
+                SimulatorDeviceCatalog.devices(in: Self.catalog(), deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
             }).read()
         let joined = try await snapshot.addingCoreDevices(
             LiveDeviceInventory.readCoreDeviceInventory { [] })
@@ -322,7 +309,7 @@ struct DeviceInventoryTests {
                 if xcode == first { throw DeviceIOError.io("boot-identity", "unavailable") }
                 return ["ready": boot]
             }, readCatalog: { xcode, path in
-                try SimulatorDeviceCatalog.decode(Self.simulatorJSON, deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
+                SimulatorDeviceCatalog.devices(in: Self.catalog(), deviceSetPath: path, includeUnavailable: true, catalogXcodeURL: xcode)
             }).read()
         let item = try #require(snapshot.devices.first { $0.id == .simulator(udid: "ready", deviceSetPath: nil) })
         guard case .simulator(let device) = item else { Issue.record("Expected a simulator"); return }
@@ -331,7 +318,7 @@ struct DeviceInventoryTests {
 
     private static func simulator(_ identifier: String, path: String? = nil) -> SimulatorHostDevice {
         SimulatorHostDevice(identifier: identifier, name: "Simulator Name", descriptiveName: "Simulator Name — iOS 27.0",
-            runtimeIdentifier: "runtime", runtimeName: "iOS 27.0", productFamily: "iPhone", state: "Booted",
+            runtimeIdentifier: "runtime", runtimeName: "iOS 27.0", productFamily: "iPhone", state: .booted,
             ownerXcodeURL: URL(fileURLWithPath: "/Applications/Xcode.app"),
             catalogXcodeURL: URL(fileURLWithPath: "/Applications/Catalog Xcode.app"), deviceSetPath: path, modelIdentifier: "iPhone99,2",
             deviceTypeIdentifier: "phone-type")
@@ -362,13 +349,20 @@ struct DeviceInventoryTests {
             reality: "simulated", osBuild: "24B114")
     ]
 
-    private static let simulatorJSON = Data(#"""
-    {"devicetypes":[{"identifier":"phone-type","productFamily":"iPhone","modelIdentifier":"iPhone99,2"}],
-     "runtimes":[{"identifier":"runtime","name":"iOS 27.0","isAvailable":true}],
-     "devices":{"runtime":[
-       {"udid":"ready","deviceTypeIdentifier":"phone-type","name":"Ready","state":"Booted","isAvailable":true},
-       {"udid":"unavailable","deviceTypeIdentifier":"phone-type","name":"Unavailable","state":"Shutdown","isAvailable":false}],
-       "removed-runtime":[{"udid":"orphan","deviceTypeIdentifier":"removed-type","name":"Orphan","state":"Shutdown","isAvailable":false,"lastUsedAt":"1970-01-01T00:00:00.250Z"}]},
-     "pairs":{"pair-id":{"watch":{"udid":"unavailable"},"phone":{"udid":"ready"}}}}
-    """#.utf8)
+    private static func catalog(
+        watchAvailable: Bool = false, dataPath: String? = nil,
+        pairs: [SimulatorInventorySnapshot.Pair] = [.init(identifier: "pair-id", watch: "unavailable", phone: "ready", isActive: false)]
+    ) -> SimulatorInventorySnapshot {
+        SimulatorInventorySnapshot(devices: [
+            .init(identifier: "ready", name: "Ready", runtimeIdentifier: "runtime", runtimeName: "iOS 27.0",
+                  productFamily: "iPhone", state: 3, modelIdentifier: "iPhone99,2", deviceTypeIdentifier: "phone-type",
+                  isAvailable: true, lastUsedAt: nil, dataPath: dataPath),
+            .init(identifier: "unavailable", name: "Unavailable", runtimeIdentifier: "watch", runtimeName: "watchOS 27.0",
+                  productFamily: "Apple Watch", state: 1, modelIdentifier: nil, deviceTypeIdentifier: "watch-type",
+                  isAvailable: watchAvailable, lastUsedAt: nil, dataPath: nil),
+            .init(identifier: "orphan", name: "Orphan", runtimeIdentifier: "removed-runtime", runtimeName: "removed-runtime",
+                  productFamily: "", state: 1, modelIdentifier: nil, deviceTypeIdentifier: "removed-type",
+                  isAvailable: false, lastUsedAt: Date(timeIntervalSince1970: 0.25), dataPath: nil),
+        ], pairs: pairs)
+    }
 }

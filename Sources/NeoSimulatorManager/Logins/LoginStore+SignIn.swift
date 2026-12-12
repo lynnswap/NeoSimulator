@@ -13,7 +13,7 @@ extension LoginStore {
     /// - Parameter automated: Whether a caller other than the person at the Mac asked. Such a sign-in uses only a
     ///   login that allows it, as the keychain holds the login when the sign-in reads its password.
     package func signIn(with id: SavedLogin.ID, on session: DeviceSession, automated: Bool = false) async throws {
-        let device = session.device.identifier
+        let device = session.device.id.identifier
         guard signingIn.insert(device).inserted else {
             throw SignInRefusal("Another sign-in is running on this simulator.")
         }

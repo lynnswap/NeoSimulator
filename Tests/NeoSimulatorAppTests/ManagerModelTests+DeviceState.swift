@@ -20,7 +20,7 @@ import IOSurface
 
 extension ManagerModelTests {
     @Test func simulatorChangesPublishWhileThePhysicalDeviceReadIsPending() async throws {
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         let model = SimulatorManagerModel(source: source)
         model.registry.stopReading()
@@ -90,7 +90,7 @@ extension ManagerModelTests {
             }
         }
 
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let shutdownCapability = "com.apple.dt.coredevice.device.shutdown"
         let source = ManagerModelSource(devices: [stopped], holdsManagement: true)
         var events = source.events.makeAsyncIterator()
@@ -385,7 +385,7 @@ extension ManagerModelTests {
         // A read that began before the device stopped describes a boot that is over.
         model.revalidate(.settings)
         #expect(await events.next() == .read(device.id))
-        await source.setDevices([simulator(state: "Shutdown")])
+        await source.setDevices([simulator(state: .shutDown)])
         try await registry.refresh()
         await source.setDevices([device])
         try await registry.refresh()
@@ -734,7 +734,7 @@ extension ManagerModelTests {
         let domain = "NeoSimulator.StandardStartupProfile.\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(at: serviceProfileURL(domain).deletingLastPathComponent()) }
         let store = ServiceProfileStore(fileURL: serviceProfileURL(domain), legacyDefaults: nil)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         await source.holdServiceReads()
         var events = source.events.makeAsyncIterator()
@@ -760,7 +760,7 @@ extension ManagerModelTests {
         let other = "com.apple.searchtoold"
         let device = simulator()
         let independent = simulator(deviceSet: "/independent")
-        let stopped = simulator(deviceSet: "/stopped", state: "Shutdown")
+        let stopped = simulator(deviceSet: "/stopped", state: .shutDown)
         try store.assign(.profile(ServiceProfile.allServicesID), to: independent.id)
         let source = ManagerModelSource(devices: [device, independent, stopped])
         await source.skipSettingsReads()
@@ -834,7 +834,7 @@ extension ManagerModelTests {
         let fileURL = serviceProfileURL(domain)
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
         let store = ServiceProfileStore(fileURL: fileURL, legacyDefaults: nil)
-        let stopped = simulator(state: "Shutdown")
+        let stopped = simulator(state: .shutDown)
         let source = ManagerModelSource(devices: [stopped])
         var events = source.events.makeAsyncIterator()
         let manager = SimulatorManagerModel(source: source, serviceProfiles: store)

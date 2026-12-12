@@ -19,7 +19,7 @@ extension InventoryDevice {
 
     var settingsAvailable: Bool {
         switch self {
-        case .simulator(let device): device.state == "Booted"
+        case .simulator(let device): device.state == .booted
         case .remote(let device): device.isAvailable
         }
     }
