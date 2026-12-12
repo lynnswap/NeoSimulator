@@ -36,7 +36,7 @@ package final class SimulatorIORuntime {
         audio = try await ABIRuntime.shared.prepare { try await SimulatorAudioInterface(runtime: $0) }
     }
 
-    package static func creationCatalog(xcodeURL: URL) async throws -> SimulatorCatalog.Snapshot {
+    package static func creationCatalog(xcodeURL: URL) async throws -> SimulatorCatalog {
         try await SimulatorDeviceSet.load(xcodeURL: xcodeURL).readCatalog()
     }
 

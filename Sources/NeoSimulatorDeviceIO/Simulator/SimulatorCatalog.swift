@@ -1,7 +1,8 @@
 import Foundation
 
-/// Creation catalog in CoreSimulator order.
-package struct SimulatorCatalog {
+/// Creation options in CoreSimulator order. The worker computes the pairing answers before
+/// this catalog crosses the Xcode utility process boundary.
+package struct SimulatorCatalog: Codable, Sendable {
     package struct DeviceType: Codable, Equatable, Sendable {
         package let identifier: String
         package let name: String
@@ -52,20 +53,44 @@ package struct SimulatorCatalog {
         }
     }
 
+    package struct Pairing: Codable, Hashable, Sendable {
+        package let watchType: String
+        package let watchRuntime: String
+        package let phoneType: String
+        package let phoneRuntime: String
+    }
+
     package let deviceTypes: [DeviceType]
     package let runtimes: [Runtime]
-    /// Supported device-type identifiers keyed by runtime.
     package let supportedDeviceTypes: [String: Set<String>]
-    /// Watch-first pairing validation, which CoreSimulator already answered for this catalog.
-    package let canPair: @MainActor (_ watchType: String, _ watchRuntime: String,
-                             _ phoneType: String, _ phoneRuntime: String) -> Bool
+    package let pairings: Set<Pairing>
 
+    /// Asks `canPair`, watch first, about every pair of a watch and a phone on runtimes that support them.
     package init(deviceTypes: [DeviceType], runtimes: [Runtime], supportedDeviceTypes: [String: Set<String>],
-                 canPair: @escaping @MainActor (String, String, String, String) -> Bool) {
+                 canPair: (_ watchType: String, _ watchRuntime: String,
+                           _ phoneType: String, _ phoneRuntime: String) -> Bool) {
         self.deviceTypes = deviceTypes
         self.runtimes = runtimes
         self.supportedDeviceTypes = supportedDeviceTypes
-        self.canPair = canPair
+        func supports(_ runtime: Runtime, _ type: DeviceType) -> Bool {
+            supportedDeviceTypes[runtime.identifier]?.contains(type.identifier) == true
+        }
+        var pairings: Set<Pairing> = []
+        let phones = deviceTypes.filter { $0.productFamily == 1 }
+        let watches = deviceTypes.filter { $0.productFamily == 4 }
+        for watchRuntime in runtimes {
+            for watch in watches where supports(watchRuntime, watch) {
+                for phoneRuntime in runtimes {
+                    for phone in phones where supports(phoneRuntime, phone) {
+                        if canPair(watch.identifier, watchRuntime.identifier, phone.identifier, phoneRuntime.identifier) {
+                            pairings.insert(Pairing(watchType: watch.identifier, watchRuntime: watchRuntime.identifier,
+                                                    phoneType: phone.identifier, phoneRuntime: phoneRuntime.identifier))
+                        }
+                    }
+                }
+            }
+        }
+        self.pairings = pairings
     }
 
     package func runtime(_ runtime: String, supports deviceType: String) -> Bool {
@@ -73,63 +98,9 @@ package struct SimulatorCatalog {
     }
 
     package func deviceType(_ identifier: String) -> DeviceType? { deviceTypes.first { $0.identifier == identifier } }
-}
 
-extension SimulatorCatalog {
-    /// The read-only catalog as values, with the pairing answers that CoreSimulator gave on the device set's worker. This
-    /// also crosses the Xcode-isolated utility process.
-    package struct Snapshot: Codable, Sendable {
-        package struct Pairing: Codable, Hashable, Sendable {
-            package let watchType: String
-            package let watchRuntime: String
-            package let phoneType: String
-            package let phoneRuntime: String
-        }
-
-        package let deviceTypes: [DeviceType]
-        package let runtimes: [Runtime]
-        package let supportedDeviceTypes: [String: Set<String>]
-        package let pairings: Set<Pairing>
-
-        @concurrent
-        package static func decode(_ data: Data) async throws -> Self {
-            try JSONDecoder().decode(Self.self, from: data)
-        }
-
-        /// Asks `canPair`, watch first, about every pair of a watch and a phone on runtimes that support them.
-        package init(deviceTypes: [DeviceType], runtimes: [Runtime], supportedDeviceTypes: [String: Set<String>],
-                     canPair: (_ watchType: String, _ watchRuntime: String,
-                               _ phoneType: String, _ phoneRuntime: String) -> Bool) {
-            self.deviceTypes = deviceTypes
-            self.runtimes = runtimes
-            self.supportedDeviceTypes = supportedDeviceTypes
-            func supports(_ runtime: Runtime, _ type: DeviceType) -> Bool {
-                supportedDeviceTypes[runtime.identifier]?.contains(type.identifier) == true
-            }
-            var pairings: Set<Pairing> = []
-            let phones = deviceTypes.filter { $0.productFamily == 1 }
-            let watches = deviceTypes.filter { $0.productFamily == 4 }
-            for watchRuntime in runtimes {
-                for watch in watches where supports(watchRuntime, watch) {
-                    for phoneRuntime in runtimes {
-                        for phone in phones where supports(phoneRuntime, phone) {
-                            if canPair(watch.identifier, watchRuntime.identifier, phone.identifier, phoneRuntime.identifier) {
-                                pairings.insert(Pairing(watchType: watch.identifier, watchRuntime: watchRuntime.identifier,
-                                                        phoneType: phone.identifier, phoneRuntime: phoneRuntime.identifier))
-                            }
-                        }
-                    }
-                }
-            }
-            self.pairings = pairings
-        }
-
-        @MainActor
-        package func catalog() -> SimulatorCatalog {
-            let pairings = pairings
-            return SimulatorCatalog(deviceTypes: deviceTypes, runtimes: runtimes, supportedDeviceTypes: supportedDeviceTypes) {
-                pairings.contains(Pairing(watchType: $0, watchRuntime: $1, phoneType: $2, phoneRuntime: $3))
-            }
-        }
+    package func canPair(_ watchType: String, _ watchRuntime: String, _ phoneType: String, _ phoneRuntime: String) -> Bool {
+        pairings.contains(Pairing(watchType: watchType, watchRuntime: watchRuntime,
+                                  phoneType: phoneType, phoneRuntime: phoneRuntime))
     }
 }

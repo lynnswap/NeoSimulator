@@ -338,9 +338,7 @@ extension SimulatorHostTests {
             runtimes: [beta, candidate],
             supportedDeviceTypes: [beta.identifier: ["phone"], candidate.identifier: ["phone"]],
             canPair: { _, _, _, _ in false })
-        let snapshot = try JSONDecoder().decode(SimulatorCatalog.Snapshot.self,
-                                                 from: JSONEncoder().encode(snapshot(of: source)))
-        let catalog = snapshot.catalog()
+        let catalog = try JSONDecoder().decode(SimulatorCatalog.self, from: JSONEncoder().encode(source))
         var createdRuntime: String?
         let model = NewSimulatorModel(catalog: catalog, create: { _, _, runtime in
             createdRuntime = runtime
@@ -464,8 +462,8 @@ extension SimulatorHostTests {
     }
 
     @Test func newSimulatorOffersAPairedWatchOnlyForAnIPhone() throws {
-        let data = try JSONEncoder().encode(snapshot(of: pairingCatalog()))
-        let catalog = try JSONDecoder().decode(SimulatorCatalog.Snapshot.self, from: data).catalog()
+        let data = try JSONEncoder().encode(pairingCatalog())
+        let catalog = try JSONDecoder().decode(SimulatorCatalog.self, from: data)
         let model = NewSimulatorModel(catalog: catalog, create: { _, _, _ in "" }, pair: { _, _ in })
         #expect(model.canAddWatch && !model.addsWatch && model.forwardTitle == "Create")
         model.setAddsWatch(true)
@@ -553,8 +551,7 @@ extension SimulatorHostTests {
     }
 
     @Test func newSimulatorWatchPageKeepsTheWatchCompatibleAndPairable() {
-        let pairings = PairingChecks()
-        let model = NewSimulatorModel(catalog: pairingCatalog(pairings), create: { _, _, _ in "" }, pair: { _, _ in })
+        let model = NewSimulatorModel(catalog: pairingCatalog(), create: { _, _, _ in "" }, pair: { _, _ in })
         model.setAddsWatch(true)
         model.forward()
         #expect(model.showsWatchPage && model.forwardTitle == "Create")

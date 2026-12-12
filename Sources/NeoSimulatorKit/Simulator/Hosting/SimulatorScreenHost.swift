@@ -116,7 +116,7 @@ package final class SimulatorScreenHost {
             || (sessions[identifier] == nil && externalDisplayQueues[identifier] != nil)
     }
     package func adopt(_ identifier: SimulatorDeviceIdentifier) { ownedDeviceIdentifiers.insert(identifier) }
-    package func creationCatalog() async throws -> SimulatorCatalog { try await deviceSet.readCatalog().catalog() }
+    package func creationCatalog() async throws -> SimulatorCatalog { try await deviceSet.readCatalog() }
     package func refreshLocationSelection(for identifier: SimulatorDeviceIdentifier) throws {
         try sessions[identifier]?.session.refreshLocationSelection()
     }
