@@ -15,13 +15,13 @@ package final class GuestSettingsActions {
         self.identifier = identifier
     }
 
-    package func get(_ declaration: String) async throws -> DeviceInspectorValue {
+    package func readJSON(_ declaration: String) async throws -> Data {
         try await perform(declaration, input: [:], readsOutput: true)
     }
 
     /// Unsupported settings have no value; transport and provider failures still throw.
-    package func getIfSupported(_ declaration: String, runtimeVersion: UInt32) async throws -> DeviceInspectorValue? {
-        do { return try await get(declaration) }
+    package func readJSONIfSupported(_ declaration: String, runtimeVersion: UInt32) async throws -> Data? {
+        do { return try await readJSON(declaration) }
         catch {
             guard (try? await Self.isUnsupported(error, declaration: declaration, runtimeVersion: runtimeVersion)) == true else { throw error }
             return nil
@@ -61,21 +61,6 @@ package final class GuestSettingsActions {
         _ = try await perform(declaration, input: input, readsOutput: false)
     }
 
-    /// Applies the filter of a `DeviceColorFilter.FilterType` member, or no filter. The provider rejects intensity for
-    /// grayscale and disabled filters.
-    package func setColorFilter(named member: String?, takesIntensity: Bool, intensity: Double?) async throws {
-        var filter: [String: Any] = ["enabled": member != nil]
-        if let member {
-            filter["filterType"] = try await namedValue("DeviceColorFilter.FilterType", member: member)
-            if takesIntensity {
-                let level = if let intensity { intensity }
-                    else { try await get("GetColorFilterActionDeclaration")["colorFilter"]?["intensity"]?.numeric }
-                if let level { filter["intensity"] = level }
-            }
-        }
-        try await set("SetColorFilterActionDeclaration", input: ["colorFilter": filter])
-    }
-
     private func encoded(_ value: NativeSwiftValue) throws -> Data {
         try value.withCopy {
             guard let encodable = $0 as? any Encodable else {
@@ -93,7 +78,7 @@ package final class GuestSettingsActions {
         return try unsafe JSONSerialization.jsonObject(with: encoded(getter.unsafeInvoke()))
     }
 
-    private func perform(_ declaration: String, input: [String: Any], readsOutput: Bool) async throws -> DeviceInspectorValue {
+    private func perform(_ declaration: String, input: [String: Any], readsOutput: Bool) async throws -> Data {
         let binding: Binding
         if let existing = bindings[declaration] { binding = existing }
         else {
@@ -115,7 +100,7 @@ package final class GuestSettingsActions {
         let feature: String
         let action: String
         let encodeInput: (Data) throws -> xpc_object_t
-        let decodeOutput: ((xpc_object_t) throws -> DeviceInspectorValue)?
+        let decodeOutput: ((xpc_object_t) throws -> Data)?
 
         init(declaration: String, readsOutput: Bool) async throws {
             let runtime = ABIRuntime.shared
@@ -164,13 +149,12 @@ package final class GuestSettingsActions {
                 let metatype = try outputType.makeMetatypeValue()
                 decodeOutput = { object in
                     let value = try unsafe decode.unsafeInvoke(on: makeDecoder.unsafeInvoke(), metatype, object)
-                    let data = try value.withCopy { value in
+                    return try value.withCopy { value in
                         guard let encodable = value as? any Encodable else {
                             throw DeviceIOError.unavailable("guest-settings-output", "The setting's reply cannot be encoded.")
                         }
                         return try JSONEncoder().encode(encodable)
                     }
-                    return try JSONDecoder().decode(DeviceInspectorValue.self, from: data)
                 }
             } else { decodeOutput = nil }
         }
@@ -197,7 +181,7 @@ package final class GuestSettingsActions {
             return message
         }
 
-        func output(_ reply: xpc_object_t) throws -> DeviceInspectorValue {
+        func output(_ reply: xpc_object_t) throws -> Data {
             if let error = xpc_dictionary_get_value(reply, "CoreDevice.error") {
                 let domain = xpc_dictionary_get_string(error, "domain").map { String(cString: $0) } ?? "CoreDevice"
                 let code = xpc_dictionary_get_int64(error, "code")
@@ -214,7 +198,7 @@ package final class GuestSettingsActions {
             guard let output = xpc_dictionary_get_value(reply, "CoreDevice.output") else {
                 throw DeviceIOError.io("guest-settings-reply", "The guest omitted the setting's reply.")
             }
-            return try decodeOutput?(output) ?? .object([:])
+            return try decodeOutput?(output) ?? Data()
         }
     }
 }

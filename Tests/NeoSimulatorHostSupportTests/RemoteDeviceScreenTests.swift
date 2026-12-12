@@ -2683,7 +2683,7 @@ struct RemoteDeviceScreenTests {
             let read = try await settings.get("GetColorFilterActionDeclaration")["colorFilter"]
             #expect(read?["enabled"]?.boolean == (filter != .none))
             #expect(read?["filterType"]?["name"]?.string == name)
-            #expect(read?["intensity"] == expectedIntensity.map(DeviceInspectorValue.number))
+            #expect(read?["intensity"] == expectedIntensity.map(DeviceInfoValue.number))
         }
     }
 

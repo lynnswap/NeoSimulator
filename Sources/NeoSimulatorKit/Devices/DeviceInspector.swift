@@ -29,7 +29,7 @@ package struct DeviceInfoSnapshot: Sendable {
     /// The known inventory values remain available when a live query fails.
     package let device: InventoryDevice
     /// CoreDevice property categories, or simctl's device record with runtime and known CoreDevice properties.
-    package let fields: [String: DeviceInspectorValue]
+    package let fields: [String: DeviceInfoValue]
     package let issues: [DeviceInspectorFailure]
 }
 
@@ -58,7 +58,7 @@ public struct DeviceApplication: Equatable, Sendable, Identifiable {
     public var isDeveloperApplication: Bool?
     /// Whether the application can be removed, if the device reports it.
     public var isRemovable: Bool?
-    package let metadata: [String: DeviceInspectorValue]
+    package let metadata: [String: DeviceInfoValue]
 }
 
 /// The kind of a profile on a device.
@@ -85,15 +85,15 @@ public struct DeviceProfile: Equatable, Sendable, Identifiable {
     public var isRemovalDisallowed: Bool { metadata["removalDisallowed"]?.boolean == true }
     /// Metadata actually returned by devicectl. Installed configuration payload bodies and
     /// provisioning entitlement values are not supplied by its public list operation.
-    package let metadata: [String: DeviceInspectorValue]
+    package let metadata: [String: DeviceInfoValue]
 }
 
 package struct DeviceProfilesSnapshot: Sendable {
     package let deviceID: DeviceInventoryID
     package let profiles: [DeviceProfile]
     /// Partial records returned by devicectl are retained separately rather than discarded.
-    package let partialConfigurationProfiles: [DeviceInspectorValue]
-    package let partialProvisioningProfiles: [DeviceInspectorValue]
+    package let partialConfigurationProfiles: [DeviceInfoValue]
+    package let partialProvisioningProfiles: [DeviceInfoValue]
 }
 
 /// Info, application, and profile operations for one inventory destination.
@@ -110,10 +110,10 @@ package struct DeviceInspector: Sendable {
     }
 
     @concurrent package func info() async -> DeviceInfoSnapshot {
-        var fields: [String: DeviceInspectorValue] = [:]
+        var fields: [String: DeviceInfoValue] = [:]
         if case .simulator(let simulator) = device, let coreDevice = simulator.coreDevice {
             fields["coreDeviceIdentifier"] = .string(coreDevice.identifier)
-            var hardware: [String: DeviceInspectorValue] = ["reality": .string(coreDevice.reality)]
+            var hardware: [String: DeviceInfoValue] = ["reality": .string(coreDevice.reality)]
             if let cpu = coreDevice.cpuType {
                 hardware["cpuType"] = .object(["type": .integer(Int64(cpu.type)), "subtype": .integer(Int64(cpu.subtype))])
             }
@@ -122,7 +122,7 @@ package struct DeviceInspector: Sendable {
             fields["hardware"] = .object(hardware)
             if let boot = coreDevice.bootState { fields["bootState"] = .string(boot) }
             if let preparedness = coreDevice.preparednessState { fields["preparednessState"] = .integer(Int64(preparedness)) }
-            var connection: [String: DeviceInspectorValue] = [:]
+            var connection: [String: DeviceInfoValue] = [:]
             if let state = coreDevice.connectionState { connection["state"] = .string(state) }
             if let pairing = coreDevice.pairingState { connection["pairingState"] = .string(pairing) }
             if let transport = coreDevice.transportType { connection["transportType"] = .string(transport) }
@@ -133,7 +133,7 @@ package struct DeviceInspector: Sendable {
             switch device {
             case .simulator(let simulator):
                 let data = try await simctl(["list", "--json"], operation: "Read Device Info", policy: .cancellable)
-                let response = try JSONDecoder().decode(DeviceInspectorValue.self, from: data)
+                let response = try JSONDecoder().decode(DeviceInfoValue.self, from: data)
                 let devices = response["devices"]?.object?[simulator.runtimeIdentifier]?.array ?? []
                 guard let record = devices.first(where: { $0["udid"]?.string == simulator.identifier })?.object else {
                     throw DeviceInspectorError.invalidResponse("The simulator is absent from its device set.")
@@ -396,14 +396,14 @@ package struct DeviceInspector: Sendable {
 
     @concurrent private func readApplications(bundleIdentifier: String?) async throws -> [DeviceApplication] {
         do {
-            let records: [[String: DeviceInspectorValue]]
+            let records: [[String: DeviceInfoValue]]
             let simulator: Bool
             switch device {
             case .simulator:
                 simulator = true
                 let arguments = bundleIdentifier.map { ["appinfo", simulatorID, $0] } ?? ["listapps", simulatorID]
                 let data = try await simctl(arguments, operation: "Read Applications", policy: .cancellable)
-                let value = try DeviceInspectorValue.propertyList(PropertyListSerialization.propertyList(from: data, format: nil))
+                let value = try DeviceInfoValue.propertyList(PropertyListSerialization.propertyList(from: data, format: nil))
                 guard let object = value.object else { throw DeviceInspectorError.invalidResponse("simctl did not return an application dictionary.") }
                 records = bundleIdentifier == nil ? object.values.compactMap(\.object) : [object]
             case .remote:
@@ -486,10 +486,10 @@ package struct DeviceInspector: Sendable {
         catch { throw failure(error, operation: operation) }
     }
 
-    @concurrent package func coreDeviceResult(_ arguments: [String], operation: String, policy: CommandPolicy = .uninterrupted) async throws -> DeviceInspectorValue {
+    @concurrent package func coreDeviceResult(_ arguments: [String], operation: String, policy: CommandPolicy = .uninterrupted) async throws -> DeviceInfoValue {
         do {
             let data = try await coreDevice(arguments, operation: operation, timeout: DeviceOperationLimit.devicectlInspection, policy: policy)
-            let response = try JSONDecoder().decode(DeviceInspectorValue.self, from: data)
+            let response = try JSONDecoder().decode(DeviceInfoValue.self, from: data)
             guard let result = response["result"] else { throw DeviceInspectorError.invalidResponse("devicectl omitted the result object.") }
             return result
         } catch { throw failure(error, operation: operation, source: .coreDevice) }

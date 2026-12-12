@@ -93,7 +93,7 @@ struct DeviceInventoryTests {
             let info = await DeviceInspector(device: .simulator(retained.inventoryCopy(owners: [])),
                 simulatorXcodeURL: normal.ownerXcodeURL, transport: transport).info()
             #expect(info.issues.isEmpty)
-            let knownFields: [String: DeviceInspectorValue] = [
+            let knownFields: [String: DeviceInfoValue] = [
                 "coreDeviceIdentifier": .string("simulator-command-id"),
                 "hardware": .object(["cpuType": .object(["type": .integer(16777228), "subtype": .integer(0)]),
                     "platform": .string("iOS"), "productType": .string("iPhone99,2"), "reality": .string("simulated")]),

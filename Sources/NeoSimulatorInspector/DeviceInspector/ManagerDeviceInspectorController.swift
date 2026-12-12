@@ -1,5 +1,4 @@
 import AppKit
-import NeoSimulatorDeviceIO
 import NeoSimulatorHostSupport
 import NeoSimulatorKit
 import Observation
@@ -573,7 +572,7 @@ final class ManagerDeviceInspectorController: NSViewController, NSTableViewDataS
             properties["fileExtension"] = .string(report.type.fileExtension)
             if let type = report.type.recordedLogType { properties["recordedLogType"] = .string(type) }
             if let bug = report.type.bugType { properties["bugType"] = .string(bug) }
-            var resources: [String: DeviceInspectorValue] = ["isDirectory": .boolean(report.resources.isDirectory)]
+            var resources: [String: DeviceInfoValue] = ["isDirectory": .boolean(report.resources.isDirectory)]
             if let value = report.resources.isReadable { resources["isReadable"] = .boolean(value) }
             if let value = report.resources.isHidden { resources["isHidden"] = .boolean(value) }
             if let value = report.resources.isSymbolicLink { resources["isSymbolicLink"] = .boolean(value) }

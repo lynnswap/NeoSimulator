@@ -48,7 +48,7 @@ public struct DeviceReport: Equatable, Sendable, Identifiable {
     public var type: FileType
     /// The report's file properties.
     public var resources: Resources
-    package let metadata: [String: DeviceInspectorValue]
+    package let metadata: [String: DeviceInfoValue]
 }
 
 package struct DeviceReportIssue: Sendable {
@@ -212,7 +212,7 @@ extension DeviceInspector {
         }
     }
 
-    private func decodeReport(_ value: DeviceInspectorValue) throws -> DeviceReport {
+    private func decodeReport(_ value: DeviceInfoValue) throws -> DeviceReport {
         guard let path = value["relativePath"]?.string else { throw DeviceInspectorError.invalidResponse("A report entry omitted its relative path.") }
         try validateReportPath(path)
         guard let directory = value["resources"]?["isDirectory"]?.boolean else {
