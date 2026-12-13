@@ -10,9 +10,8 @@ import SwiftUI
 final class BackgroundServicesViewController: NSViewController {
     let model: BackgroundServicesInspectorModel
     let profileAccessory: BackgroundServicesProfileAccessoryViewController
-    private lazy var outline = BackgroundServiceOutlineController(categories: model.categories)
-    private(set) lazy var actionsAccessory = BackgroundServicesActionsAccessoryViewController(
-        model: model, list: outline.model)
+    private lazy var outline = BackgroundServiceOutlineController(model: model)
+    private(set) lazy var actionsAccessory = BackgroundServicesActionsAccessoryViewController(model: model)
     private lazy var unavailable = NSHostingView(rootView: BackgroundServicesUnavailable(model: model))
     private var accessoriesObservation: PortableObservationTracking.Token?
     private var observation: PortableObservationTracking.Token?
@@ -78,7 +77,6 @@ final class BackgroundServicesViewController: NSViewController {
     }
 
     private func update() {
-        outline.model.setCategories(model.categories)
         outline.view.isHidden = !model.canFilter
         unavailable.isHidden = model.canFilter
         outline.isEnabled = !model.holdsChanges

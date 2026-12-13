@@ -1,16 +1,13 @@
-import NeoSimulatorKit
-import NeoSimulatorHostSupport
 import AppKit
 import ObservationBridge
 import SwiftUI
 import NeoSimulatorManager
 
 @MainActor
-package final class BackgroundServiceOutlineController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
-    package let model: BackgroundServiceListModel
-    package lazy var searchAccessory = BackgroundServiceSearchAccessoryViewController(model: model)
-    package let outline = NSOutlineView()
-    package var isEnabled = true {
+final class BackgroundServiceOutlineController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    private let model: BackgroundServicesInspectorModel
+    let outline = NSOutlineView()
+    var isEnabled = true {
         didSet {
             guard isEnabled != oldValue else { return }
             for row in 0..<outline.numberOfRows {
@@ -18,23 +15,19 @@ package final class BackgroundServiceOutlineController: NSViewController, NSOutl
             }
         }
     }
-    private var observations: [PortableObservationTracking.Token] = []
     private var resultsObservation: PortableObservationTracking.Token?
-    private var observedCategories: [BackgroundServiceCategoryModel] = []
     private var updatingRows = false
-    private var displayedRows: [[ObjectIdentifier]] = []
-    private var displayedQuery: String?
-    private var sections: [BackgroundServiceListModel.Section] = []
+    private var sections: [BackgroundServiceSection] = []
     private let empty = NSHostingView(rootView: ContentUnavailableView.search(text: ""))
 
-    package init(categories: [BackgroundServiceCategoryModel]) {
-        model = BackgroundServiceListModel(categories: categories)
+    init(model: BackgroundServicesInspectorModel) {
+        self.model = model
         super.init(nibName: nil, bundle: nil)
     }
 
-    package required init?(coder: NSCoder) { nil }
+    required init?(coder: NSCoder) { nil }
 
-    package override func loadView() {
+    override func loadView() {
         let column = NSTableColumn(identifier: .init("Service"))
         column.resizingMask = .autoresizingMask
         outline.addTableColumn(column)
@@ -67,36 +60,19 @@ package final class BackgroundServiceOutlineController: NSViewController, NSOutl
                 child.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             ])
         }
-        resultsObservation = withPortableContinuousObservation { [weak self] _ in self?.updateResults() }
+        resultsObservation = withPortableContinuousObservation { [weak self] event in
+            self?.updateResults(initial: event.kind == .initial)
+        }
     }
 
-    private func updateResults() {
-        let categories = model.categories
-        if observedCategories.count != categories.count
-            || zip(observedCategories, categories).contains(where: { pair in pair.0 !== pair.1 }) {
-            observedCategories = categories
-            observations = categories.map { category in
-                withPortableContinuousObservation { [weak self, category] _ in
-                    let expanded = category.isExpanded
-                    guard let self, !model.isFiltering, outline.row(forItem: category) >= 0 else { return }
-                    if expanded { outline.expandItem(category) }
-                    else { outline.collapseItem(category) }
-                }
-            }
-        }
-        let sections = model.sections
-        let rows = sections.map { [ObjectIdentifier($0.category)] + $0.items.map(ObjectIdentifier.init) }
-        guard rows != displayedRows || model.query != displayedQuery else { return }
-        let initial = displayedQuery == nil
-        let previous = self.sections
-        self.sections = sections
-        displayedRows = rows
-        displayedQuery = model.query
+    private func updateResults(initial: Bool) {
+        let previous = sections
+        sections = model.sections
         updatingRows = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             if initial { outline.reloadData() }
-            else { updateRows(from: previous, to: sections) }
+            else if previous != sections { updateRows(from: previous, to: sections) }
             for section in sections {
                 let expanded = model.isExpanded(section.category)
                 if expanded != outline.isItemExpanded(section.category) {
@@ -110,8 +86,8 @@ package final class BackgroundServiceOutlineController: NSViewController, NSOutl
         empty.isHidden = !sections.isEmpty
     }
 
-    private func updateRows(from previous: [BackgroundServiceListModel.Section],
-                            to current: [BackgroundServiceListModel.Section]) {
+    private func updateRows(from previous: [BackgroundServiceSection],
+                            to current: [BackgroundServiceSection]) {
         let oldCategories = previous.map { ObjectIdentifier($0.category) }
         let newCategories = current.map { ObjectIdentifier($0.category) }
         outline.beginUpdates()
@@ -144,33 +120,33 @@ package final class BackgroundServiceOutlineController: NSViewController, NSOutl
         sections.first { $0.category === category }?.items ?? []
     }
 
-    package func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         if let category = item as? BackgroundServiceCategoryModel { return items(in: category).count }
         return item == nil ? sections.count : 0
     }
 
-    package func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if let category = item as? BackgroundServiceCategoryModel { return items(in: category)[index] }
         return sections[index].category
     }
 
-    package func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         (item as? BackgroundServiceCategoryModel).map { !items(in: $0).isEmpty } ?? false
     }
 
-    package func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { false }
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { false }
 
-    package func outlineViewItemDidExpand(_ notification: Notification) {
+    func outlineViewItemDidExpand(_ notification: Notification) {
         guard !updatingRows, let category = notification.userInfo?["NSObject"] as? BackgroundServiceCategoryModel else { return }
         model.setExpanded(true, for: category)
     }
 
-    package func outlineViewItemDidCollapse(_ notification: Notification) {
+    func outlineViewItemDidCollapse(_ notification: Notification) {
         guard !updatingRows, let category = notification.userInfo?["NSObject"] as? BackgroundServiceCategoryModel else { return }
         model.setExpanded(false, for: category)
     }
 
-    package func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         let identifier = NSUserInterfaceItemIdentifier("ServiceCell")
         let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? BackgroundServiceCell
             ?? BackgroundServiceCell()

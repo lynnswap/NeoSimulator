@@ -407,25 +407,33 @@ extension ManagerModelTests {
         let columnWidth = try #require(outline.outline.tableColumns.first).width
         outline.outline.expandItem(category)
         view.layoutSubtreeIfNeeded()
-        #expect(category.isExpanded)
+        #expect(model.isExpanded(category))
         #expect(outline.outline.tableColumns.first?.width == columnWidth)
         let widgets = try #require(model.categories.first { $0.id == "widgets" })
-        widgets.isExpanded = false
         let search = accessory.searchField
         search.stringValue = "COM.APPLE.CHRONOD"
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
         try await wait(timeout: .seconds(5)) {
             outline.outline.numberOfRows == 2 && outline.outline.isItemExpanded(widgets)
         }
-        #expect(outline.model.sections.flatMap(\.items).map(\.label) == ["com.apple.chronod"])
-        #expect(!widgets.isExpanded && category.isExpanded)
+        #expect(model.sections.flatMap(\.items).map(\.label) == ["com.apple.chronod"])
+        outlineView.collapseItem(widgets)
+        #expect(!model.isExpanded(widgets))
+        let custom = try store.createCategory(named: "Agents")
+        try store.addService("com.example.agent", summary: "Uses com.apple.chronod", to: custom)
+        try await wait {
+            guard let agent = model.categories.first(where: { $0.id == custom })?.items.first else { return false }
+            return outlineView.row(forItem: agent) >= 0
+        }
+        #expect(!outlineView.isItemExpanded(widgets))
         search.stringValue = "no-matching-service"
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
-        #expect(outline.model.sections.isEmpty)
+        #expect(model.sections.isEmpty)
         search.stringValue = ""
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
         try await wait(timeout: .seconds(5)) {
-            outline.outline.isItemExpanded(category) && !outline.outline.isItemExpanded(widgets)
+            outlineView.isItemExpanded(category) && !outlineView.isItemExpanded(widgets)
+                && outlineView.row(forItem: item) >= 0
         }
         #expect(outline.outline.tableColumns.first?.width == columnWidth)
         let row = outline.outline.row(forItem: item)
@@ -476,7 +484,7 @@ extension ManagerModelTests {
         view.layoutSubtreeIfNeeded()
         view.frame.size.width = 280
         view.layoutSubtreeIfNeeded()
-        #expect(category.isExpanded && outline.outline.isItemExpanded(category))
+        #expect(model.isExpanded(category) && outline.outline.isItemExpanded(category))
         #expect(!item.isEnabled)
         #expect(model.canSaveProfile)
         model.saveProfile()

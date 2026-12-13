@@ -11,10 +11,10 @@ package final class BackgroundServiceSearchField: NSSearchField {
         set {}
     }
 
-    private let model: BackgroundServiceListModel
+    private let model: any BackgroundServiceListModel
     private var observation: PortableObservationTracking.Token?
 
-    package init(model: BackgroundServiceListModel) {
+    package init(model: any BackgroundServiceListModel) {
         self.model = model
         super.init(frame: .zero)
         placeholderString = "Filter"
@@ -38,7 +38,7 @@ package final class BackgroundServiceSearchField: NSSearchField {
 package final class BackgroundServiceSearchAccessoryViewController: NSSplitViewItemAccessoryViewController {
     package let searchField: BackgroundServiceSearchField
 
-    package init(model: BackgroundServiceListModel) {
+    package init(model: any BackgroundServiceListModel) {
         searchField = BackgroundServiceSearchField(model: model)
         super.init(nibName: nil, bundle: nil)
         automaticallyAppliesContentInsets = false

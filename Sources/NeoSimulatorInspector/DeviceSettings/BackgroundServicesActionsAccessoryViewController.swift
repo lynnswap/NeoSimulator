@@ -11,9 +11,9 @@ final class BackgroundServicesActionsAccessoryViewController: NSSplitViewItemAcc
     private let actions = NSStackView()
     private var observation: PortableObservationTracking.Token?
 
-    init(model: BackgroundServicesInspectorModel, list: BackgroundServiceListModel) {
+    init(model: BackgroundServicesInspectorModel) {
         self.model = model
-        searchField = BackgroundServiceSearchField(model: list)
+        searchField = BackgroundServiceSearchField(model: model)
         super.init(nibName: nil, bundle: nil)
         automaticallyAppliesContentInsets = false
         preferredScrollEdgeEffectStyle = .hard
