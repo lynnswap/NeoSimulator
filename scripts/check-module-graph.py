@@ -24,7 +24,7 @@ GRAPH = {
     },
     "NeoSimulatorUI": {"NeoSimulatorKit", "NeoSimulatorPresentationAdapters", "ObservationBridge"},
     "NeoSimulatorHostSupport": {
-        "NeoSimulatorUI", "NeoSimulatorPresentationAdapters", "NeoSimulatorKit", "NeoSimulatorDeviceIO", "ObservationBridge",
+        "NeoSimulatorUI", "NeoSimulatorPresentationAdapters", "NeoSimulatorKit", "NeoSimulatorDeviceIO",
     },
     "NeoSimulatorManager": {
         "NeoSimulatorHostSupport", "NeoSimulatorPresentationAdapters", "NeoSimulatorKit", "NeoSimulatorDeviceIO",
