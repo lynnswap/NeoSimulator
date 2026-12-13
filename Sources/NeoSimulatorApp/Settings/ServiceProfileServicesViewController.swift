@@ -11,8 +11,7 @@ import SwiftUI
 @MainActor
 final class ServiceProfileServicesViewController: NSSplitViewController {
     let model: ServiceProfilesSettingsModel
-    var list: BackgroundServiceListModel { model.list }
-    private(set) lazy var searchAccessory = BackgroundServiceSearchAccessoryViewController(model: list)
+    private(set) lazy var searchAccessory = BackgroundServiceSearchAccessoryViewController(model: model)
     private lazy var categories = ServiceCategoriesViewController(model: model)
     private lazy var services = ServiceItemsViewController(model: model)
 
@@ -44,13 +43,6 @@ final class ServiceProfileServicesViewController: NSSplitViewController {
         splitViewItems[0].addBottomAlignedAccessoryViewController(categories.actions)
         splitViewItems[1].addBottomAlignedAccessoryViewController(services.actions)
     }
-
-    /// Shows `profile`'s services, whose switches change it unless it is built in.
-    func show(_ profile: ServiceProfile) {
-        list.setCategories(profile.categories)
-        categories.controlsEnabled = profile.canEdit
-        services.controlsEnabled = profile.canEdit
-    }
 }
 
 /// Lists the categories that match the filter, those that the app added above the built-in ones, and selects the one
@@ -77,7 +69,6 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
     }
 
     private let model: ServiceProfilesSettingsModel
-    private var list: BackgroundServiceListModel { model.list }
     private let table = NSTableView()
     private let empty = NSHostingView(rootView: ContentUnavailableView.search(text: ""))
     private var rows: [Row] = []
@@ -89,12 +80,6 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
             NSImage(systemSymbolName: "plus", accessibilityDescription: "New Category")!,
             NSImage(systemSymbolName: "minus", accessibilityDescription: "Delete Category")!,
         ], trackingMode: .momentary, target: nil, action: nil)
-    var controlsEnabled = true {
-        didSet {
-            guard controlsEnabled != oldValue else { return }
-            setControlsEnabled(controlsEnabled, in: table)
-        }
-    }
 
     init(model: ServiceProfilesSettingsModel) {
         self.model = model
@@ -129,7 +114,7 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
     }
 
     private func update() {
-        let sections = list.sections
+        let sections = model.sections
         let custom = sections.filter { $0.category.isCustom }.map { Row.category($0.category) }
         let builtIn = sections.filter { !$0.category.isCustom }.map { Row.category($0.category) }
         var shown = builtIn
@@ -141,14 +126,14 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
             rows = shown
             table.reloadData()
         }
-        let selected = list.selectedSection.flatMap { section in
+        let selected = model.selectedSection.flatMap { section in
             rows.firstIndex { $0.category === section.category }
         }
         updatingSelection = true
         table.selectRowIndexes(selected.map { IndexSet(integer: $0) } ?? [], byExtendingSelection: false)
         updatingSelection = false
         if rows.isEmpty {
-            empty.rootView = ContentUnavailableView.search(text: list.query)
+            empty.rootView = ContentUnavailableView.search(text: model.query)
         }
         empty.isHidden = !rows.isEmpty
         categoryActions.setEnabled(model.canEditCategories, forSegment: 0)
@@ -179,7 +164,7 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
             cell.textField?.stringValue = title
             return cell
         case .category(let category):
-            return makeServiceCell(in: tableView, for: category, controlsEnabled: controlsEnabled)
+            return makeServiceCell(in: tableView, for: category, controlsEnabled: model.selectedProfile.canEdit)
         }
     }
 
@@ -187,7 +172,7 @@ private final class ServiceCategoriesViewController: NSViewController, NSTableVi
         guard !updatingSelection, rows.indices.contains(table.selectedRow),
             let category = rows[table.selectedRow].category
         else { return }
-        list.selectedCategoryID = category.id
+        model.selectedCategoryID = category.id
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -249,7 +234,6 @@ private final class ServiceItemsViewController: NSViewController, NSTableViewDat
     NSMenuDelegate
 {
     private let model: ServiceProfilesSettingsModel
-    private var list: BackgroundServiceListModel { model.list }
     private let table = ServiceItemsTable()
     private let empty = NSHostingView(rootView: ServicesUnavailable())
     private var items: [BackgroundServiceItem] = []
@@ -261,12 +245,6 @@ private final class ServiceItemsViewController: NSViewController, NSTableViewDat
             NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Service")!,
             NSImage(systemSymbolName: "minus", accessibilityDescription: "Remove Service")!,
         ], trackingMode: .momentary, target: nil, action: nil)
-    var controlsEnabled = true {
-        didSet {
-            guard controlsEnabled != oldValue else { return }
-            setControlsEnabled(controlsEnabled, in: table)
-        }
-    }
 
     init(model: ServiceProfilesSettingsModel) {
         self.model = model
@@ -304,7 +282,7 @@ private final class ServiceItemsViewController: NSViewController, NSTableViewDat
     }
 
     private func update() {
-        let section = list.selectedSection
+        let section = model.selectedSection
         let shown = section?.items ?? []
         let selected = model.selectedCustomServices
         serviceActions.setEnabled(model.selectedCustomCategory != nil, forSegment: 0)
@@ -325,7 +303,7 @@ private final class ServiceItemsViewController: NSViewController, NSTableViewDat
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        makeServiceCell(in: tableView, for: items[row], controlsEnabled: controlsEnabled)
+        makeServiceCell(in: tableView, for: items[row], controlsEnabled: model.selectedProfile.canEdit)
     }
 
     /// Only the services of a category that the app added can be edited and removed, so only they select.
@@ -589,11 +567,4 @@ private func makeServiceCell(in table: NSTableView, for item: Any, controlsEnabl
     cell.configure(item: item, showsDetails: true)
     cell.controlsEnabled = controlsEnabled
     return cell
-}
-
-@MainActor
-private func setControlsEnabled(_ enabled: Bool, in table: NSTableView) {
-    for row in 0..<table.numberOfRows {
-        (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BackgroundServiceCell)?.controlsEnabled = enabled
-    }
 }

@@ -20,7 +20,6 @@ package final class BackgroundServiceCategoryModel: Identifiable {
     package private(set) var items: [BackgroundServiceItem]
     /// Whether the app added the category, which lets it gain and lose services.
     package let isCustom: Bool
-    package var isExpanded = false
     @ObservationIgnored private weak var source: (any BackgroundServiceEditing)?
     package nonisolated let id: String
 

@@ -793,12 +793,20 @@ extension ManagerModelTests {
         let store = ServiceProfileStore(fileURL: serviceProfileURL(domain), legacyDefaults: defaults)
         let other = try store.create(name: "Other", configuration: ServiceConfiguration())
         let standard = try store.create(name: "Standard", configuration: ServiceConfiguration())
+        let category = try store.createCategory(named: "Agents")
+        let label = try store.addService("com.example.agent", to: category)
         try store.setDefaultProfile(standard.id)
         let model = ServiceProfilesSettingsModel(store: store)
         #expect(model.selectedProfileID == standard.id)
+        model.selectedCategoryID = category
         model.selectedProfileID = other.id
+        let item = try #require(model.selectedCustomCategory?.items.first)
+        try item.setEnabled(false)
+        #expect(other.configuration.disabledLabels == [label])
+        #expect(standard.configuration.disabledLabels.isEmpty)
         model.selectDefaultProfile()
         #expect(model.selectedProfileID == standard.id)
+        #expect(model.selectedCustomCategory?.items.first?.isEnabled == true)
     }
 
     @Test func addingServiceProfilesFocusesAndSelectsTheirNames() async throws {
@@ -861,25 +869,25 @@ extension ManagerModelTests {
                 && categories.numberOfRows == 1 && categories.selectedRow == 0
                 && shownServices() == ["com.apple.chronod"]
         }
-        let filtered = try #require(controller.services.list.selectedSection?.items.first)
+        let filtered = try #require(controller.model.selectedSection?.items.first)
         try filtered.setEnabled(false)
         #expect(first.configuration.disabledLabels == ["com.apple.chronod"])
         #expect(store.allServices.configuration.disabledLabels.isEmpty)
         search.stringValue = ""
         #expect(NSApp.sendAction(try #require(search.action), to: search.target, from: search))
-        let other = try #require(controller.services.list.sections.dropFirst().first)
+        let other = try #require(controller.model.sections.dropFirst().first)
         try await wait(timeout: .seconds(5)) {
-            categories.numberOfRows == controller.services.list.sections.count
+            categories.numberOfRows == controller.model.sections.count
         }
         // Turning off a service that keeps running says why and leaves the profile and the switch as they were.
         let connectivity = try #require(
-            controller.services.list.sections.firstIndex { $0.category.id == "connectivity" })
+            controller.model.sections.firstIndex { $0.category.id == "connectivity" })
         categories.selectRowIndexes(IndexSet(integer: connectivity), byExtendingSelection: false)
         let required = try #require(
-            controller.services.list.selectedSection?.items.first { $0.label == "com.apple.sharingd" })
+            controller.model.selectedSection?.items.first { $0.label == "com.apple.sharingd" })
         let reason = try #require(required.keptRunningReason)
         try await wait(timeout: .seconds(5)) { shownServices().contains(required.label) }
-        let requiredRow = try #require(controller.services.list.selectedSection?.items.firstIndex { $0 === required })
+        let requiredRow = try #require(controller.model.selectedSection?.items.firstIndex { $0 === required })
         services.scrollRowToVisible(requiredRow)
         let requiredSwitch = try #require(
             services.view(atColumn: 0, row: requiredRow, makeIfNecessary: false).flatMap {
@@ -916,7 +924,7 @@ extension ManagerModelTests {
         panes.layoutSubtreeIfNeeded()
         #expect(categoriesPane.frame.width > widths.categories && servicesPane.frame.width < widths.services)
         #expect(search.stringValue == otherLabel && categories.selectedRow == selectedRow)
-        #expect(controller.services.list.selectedSection?.category === other.category && shownServices() == shown)
+        #expect(controller.model.selectedSection?.category === other.category && shownServices() == shown)
         // Adding copies the selected profile into a new one and keeps the default.
         addProfile()
         let copy = controller.model.selectedProfile
@@ -941,7 +949,7 @@ extension ManagerModelTests {
         window.contentViewController = controller
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        let list = controller.services.list
+        let list = controller.model
         let lists = inspectorViews(controller.services.view).compactMap { $0 as? NSTableView }
         let categories = try #require(lists.first { $0.accessibilityLabel() == "Service Categories" })
         let services = try #require(lists.first { $0.accessibilityLabel() == "Services" })
@@ -1107,7 +1115,7 @@ extension ManagerModelTests {
         let scroll = try #require(services.enclosingScrollView)
         // The switches in view, by the position that their layers draw and the item that their row shows.
         func shownSwitches() -> [(drawing: String, isOn: Bool, item: BackgroundServiceItem)] {
-            let items = controller.services.list.selectedSection?.items ?? []
+            let items = controller.model.selectedSection?.items ?? []
             let rows = services.rows(in: services.visibleRect)
             return (rows.location..<rows.location + rows.length).compactMap { row in
                 guard
@@ -1126,14 +1134,14 @@ extension ManagerModelTests {
         for profile in [first, second, first] {
             controller.model.selectedProfileID = profile.id
             try await wait(timeout: .seconds(5)) {
-                controller.services.list.categories.first === profile.categories.first
-                    && categories.numberOfRows == controller.services.list.sections.count
+                controller.model.categories.first === profile.categories.first
+                    && categories.numberOfRows == controller.model.sections.count
             }
-            let index = try #require(controller.services.list.sections.firstIndex { $0.category.id == category.id })
+            let index = try #require(controller.model.sections.firstIndex { $0.category.id == category.id })
             categories.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             try await wait(timeout: .seconds(5)) {
-                controller.services.list.selectedSection?.category.category == category
-                    && services.numberOfRows == controller.services.list.selectedSection?.items.count
+                controller.model.selectedSection?.category.category == category
+                    && services.numberOfRows == controller.model.selectedSection?.items.count
             }
             var offset: CGFloat = 0
             while offset < services.frame.height {

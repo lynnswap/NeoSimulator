@@ -6,7 +6,7 @@ import ObservationBridge
 import NeoSimulatorManager
 
 @MainActor @Observable
-final class BackgroundServicesInspectorModel: BackgroundServiceEditing {
+final class BackgroundServicesInspectorModel: BackgroundServiceEditing, BackgroundServiceListModel {
     enum Content: Equatable {
         case noSelection, multipleSelection, unsupportedDevice
         case simulator(SimulatorContent)
@@ -19,9 +19,12 @@ final class BackgroundServicesInspectorModel: BackgroundServiceEditing {
     @ObservationIgnored private let showProfileSettings: (UUID) -> Void
     /// The store's categories, whose switches change the selected simulator.
     private(set) var categories: [BackgroundServiceCategoryModel] = []
-    /// The catalog and models that ``categories`` shows, which taking in a change reads without observing them.
-    @ObservationIgnored private var shown:
-        (catalog: BackgroundServiceCatalog, models: [BackgroundServiceCategoryModel])?
+    var query = "" {
+        didSet { if query != oldValue { collapsedResults.removeAll() } }
+    }
+    private var expandedCategories: Set<String> = []
+    /// Search opens all matches. Collapsing a result lasts until the query changes.
+    private var collapsedResults: Set<String> = []
     @ObservationIgnored private var catalogObservation: PortableObservationTracking.Token?
     var profileEditor: ServiceProfileEditorModel?
     var actionIssue: String?
@@ -35,13 +38,23 @@ final class BackgroundServicesInspectorModel: BackgroundServiceEditing {
     }
 
     private func showCatalog() {
-        let catalog = profiles.catalog
-        guard catalog != shown?.catalog else { return }
-        let previous = shown?.models ?? []
         let models = BackgroundServiceCategoryModel.models(
-            for: catalog, custom: profiles.customCategoryIDs, reusing: previous, source: self)
-        shown = (catalog, models)
-        if models.map(ObjectIdentifier.init) != previous.map(ObjectIdentifier.init) { categories = models }
+            for: profiles.catalog, custom: profiles.customCategoryIDs, reusing: categories, source: self)
+        if !categories.elementsEqual(models, by: ===) { categories = models }
+    }
+
+    private var isFiltering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func isExpanded(_ category: BackgroundServiceCategoryModel) -> Bool {
+        isFiltering ? !collapsedResults.contains(category.id) : expandedCategories.contains(category.id)
+    }
+
+    func setExpanded(_ expanded: Bool, for category: BackgroundServiceCategoryModel) {
+        if isFiltering {
+            if expanded { collapsedResults.remove(category.id) } else { collapsedResults.insert(category.id) }
+        } else {
+            if expanded { expandedCategories.insert(category.id) } else { expandedCategories.remove(category.id) }
+        }
     }
 
     private var services: BackgroundServicesState? { selection.device?.backgroundServices }

@@ -176,8 +176,6 @@ final class ServiceProfilesSettingsViewController: NSSplitViewController, NSTabl
             unavailable.isHidden = false
         } else { unavailable.isHidden = true }
         let profile = model.selectedProfile
-        // A profile's categories change when a custom category is added or removed.
-        services.show(profile)
         profileActions.setEnabled(model.canDelete, forSegment: 1)
         beginRenaming()
         if let issue = model.issue ?? profile.issue, let window = view.window {

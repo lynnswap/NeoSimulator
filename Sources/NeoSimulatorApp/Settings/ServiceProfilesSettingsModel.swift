@@ -5,10 +5,8 @@ import Observation
 import NeoSimulatorManager
 
 @MainActor @Observable
-final class ServiceProfilesSettingsModel {
+final class ServiceProfilesSettingsModel: BackgroundServiceListModel {
     let store: ServiceProfileStore
-    /// The selected profile's categories, which the filter and the selected category narrow to the services that show.
-    let list = BackgroundServiceListModel(categories: [])
     var selectedProfileID: UUID?
     var editingProfileID: UUID?
     var deleting: ServiceProfile?
@@ -72,14 +70,26 @@ final class ServiceProfilesSettingsModel {
 
     // MARK: Categories, which every profile shares
 
+    var categories: [BackgroundServiceCategoryModel] { selectedProfile.categories }
+    var query = ""
+    var selectedCategoryID: String?
+
+    /// Filtering can hide the selected category. Clearing the filter restores it.
+    var selectedSection: BackgroundServiceSection? {
+        let sections = sections
+        return sections.first { $0.category.id == selectedCategoryID } ?? sections.first
+    }
+
     /// Categories change beside an editable profile; built-in profiles show them read-only.
     var canEditCategories: Bool { selectedProfile.canEdit }
 
-    /// The selected category if the app added it, which can gain and lose services, be renamed, and be deleted.
-    var selectedCustomCategory: BackgroundServiceCategoryModel? {
-        guard canEditCategories else { return nil }
-        return list.selectedSection.map(\.category).flatMap { $0.isCustom ? $0 : nil }
+    private var selectedCustomSection: BackgroundServiceSection? {
+        guard canEditCategories, let section = selectedSection, section.category.isCustom else { return nil }
+        return section
     }
+
+    /// The selected category if the app added it, which can gain and lose services, be renamed, and be deleted.
+    var selectedCustomCategory: BackgroundServiceCategoryModel? { selectedCustomSection?.category }
 
     /// A name that no custom category has.
     var newCategoryName: String {
@@ -93,8 +103,8 @@ final class ServiceProfilesSettingsModel {
     func addCategory(named name: String) throws {
         guard canEditCategories else { return }
         let id = try store.createCategory(named: name)
-        list.query = ""
-        list.selectedCategoryID = id
+        query = ""
+        selectedCategoryID = id
     }
 
     func renameCategory(_ category: BackgroundServiceCategoryModel, to name: String) throws {
@@ -110,15 +120,15 @@ final class ServiceProfilesSettingsModel {
 
     /// The selected services that the selected custom category shows, which can be edited and removed.
     var selectedCustomServices: [BackgroundServiceItem] {
-        guard selectedCustomCategory != nil, let items = list.selectedSection?.items else { return [] }
-        return items.filter { item in selectedServices.contains { $0 === item } }
+        guard let section = selectedCustomSection else { return [] }
+        return section.items.filter { item in selectedServices.contains { $0 === item } }
     }
 
     /// Adds a service to the selected custom category and selects it, clearing the filter so that it shows.
     func addService(_ label: String, summary: String) throws {
         guard let category = selectedCustomCategory else { throw ServiceProfileStore.Failure.missingCategory }
         let label = try store.addService(label, summary: summary, to: category.id)
-        list.query = ""
+        query = ""
         selectService(label, in: category)
     }
 
