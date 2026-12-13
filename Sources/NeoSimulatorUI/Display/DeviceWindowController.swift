@@ -566,9 +566,8 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
 
     /// Shows what the session's optional services say, which only the session's own connection changes.
     private func followOptionalServices() {
-        serviceStatusObservation?.cancel()
         serviceStatusObservation = withPortableContinuousObservation { [weak self] _ in
-            guard let self else { return }
+            guard let self, !closed else { return }
             let services = self.session.optionalServices
             self.serviceStatus = DeviceServiceStatus(input: services.input, pasteboard: services.pasteboard,
                                                      isAwaitingDeviceRecord: services.isAwaitingDeviceRecord,
@@ -1788,7 +1787,6 @@ package final class DeviceWindowController: NSWindowController, DevicePresentati
         pluginLookUp = nil
         orientationStartup?.cancel()
         orientationStartup = nil
-        serviceStatusObservation?.cancel()
         serviceStatusObservation = nil
         keyboard.invalidate()
         for observer in presentationObservers { NotificationCenter.default.removeObserver(observer) }

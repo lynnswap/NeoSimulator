@@ -44,12 +44,13 @@ struct ManagerSettingSlider: NSViewRepresentable {
             numberOfTickMarks = model.tickMarks
             allowsTickMarkValuesOnly = model.tickMarks > 0
             setAccessibilityLabel(String(localized: model.label))
-            refresh()
-            observation = withPortableContinuousObservation { [weak self] _ in self?.refresh() }
+            observation = withPortableContinuousObservation { [weak self] event in
+                guard let self, event.kind == .initial || observation != nil else { return }
+                refresh()
+            }
         }
 
         func stopObserving() {
-            observation?.cancel()
             observation = nil
             isEnabled = false
         }
@@ -67,7 +68,5 @@ struct ManagerSettingSlider: NSViewRepresentable {
             }
             model.value = doubleValue
         }
-
-        isolated deinit { observation?.cancel() }
     }
 }
