@@ -43,7 +43,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AB6705CE3060FBFC007E9CFA"
                BuildableName = "NeoSimulatorLicenseTests.xctest"
-               BlueprintName = "NeoSimulatorHostTests"
+               BlueprintName = "NeoSimulatorLicenseTests"
                ReferencedContainer = "container:NeoSimulator.xcodeproj">
             </BuildableReference>
          </TestableReference>

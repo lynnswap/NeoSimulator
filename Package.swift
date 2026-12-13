@@ -47,7 +47,6 @@ let package = Package(
         ], swiftSettings: memberImportVisibility),
         .target(name: "NeoSimulatorHostSupport", dependencies: [
             "NeoSimulatorUI", "NeoSimulatorPresentationAdapters", "NeoSimulatorKit", "NeoSimulatorDeviceIO",
-            .product(name: "ObservationBridge", package: "ObservationBridge"),
         ], swiftSettings: memberImportVisibility),
         // The manager's shared state and operations, below every pane of its window.
         .target(name: "NeoSimulatorManager", dependencies: [
@@ -98,7 +97,7 @@ let package = Package(
             .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
         ]),
         .testTarget(name: "NeoSimulatorHostSupportTests", dependencies: [
-            "NeoSimulatorHostSupport", "NeoSimulatorUI", "NeoSimulatorPresentationAdapters",
+            "NeoSimulatorHostSupport", "NeoSimulatorPresentationAdapters",
             "NeoSimulatorKit", "NeoSimulatorDeviceIO", "NeoSimulatorNative",
             .product(name: "ABIBridge", package: "ABIBridge"),
         ]),
