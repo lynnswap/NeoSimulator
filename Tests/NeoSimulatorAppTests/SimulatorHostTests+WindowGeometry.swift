@@ -290,6 +290,28 @@ extension SimulatorHostTests {
         try await wait { !capture.isEnabled }
     }
 
+    @Test func replacingAScreenForTheSameDeviceKeepsTheReplacementVisible() async throws {
+        _ = NSApplication.shared
+        let first = try makeController(TestDisplay(), keyboardCaptureTap: TestKeyboardEventTap())
+        defer { first.invalidate() }
+        let second = try makeController(TestDisplay(), keyboardCaptureTap: TestKeyboardEventTap())
+        defer { second.invalidate() }
+        let model = SimulatorManagerModel(source: ManagerModelSource(devices: []))
+        let screens = DeviceScreens(model: model)
+        let pane = DeviceScreenViewController(model: model, screens: screens, artworkCache: DeviceArtworkCache())
+        pane.loadViewIfNeeded()
+        let id = DeviceInventoryID.simulator(first.session.device.id)
+        pane.showLiveScreen(screens.attach(first, as: id))
+        weak var previous = pane.liveScreen
+
+        // Replace the screen before the pane receives the old screen's removal.
+        let replacement = screens.attach(second, as: id)
+        pane.showLiveScreen(replacement)
+        try await wait { previous == nil }
+        #expect(pane.liveScreen === replacement)
+        #expect(!pane.liveScreenContainer.view.isHidden)
+    }
+
     @Test func aRejectedAppSizeIsReportedOnceOverTheConnectedScreen() async throws {
         _ = NSApplication.shared
         let device = CoreDeviceInventoryRecord(identifier: "fixture-command", reality: "physical", reportedName: "Fixture")

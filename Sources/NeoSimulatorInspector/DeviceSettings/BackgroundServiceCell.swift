@@ -55,7 +55,7 @@ package final class BackgroundServiceCell: NSTableCellView {
         guard representedItem !== object || self.showsDetails != showsDetails else { return }
         representedItem = object
         self.showsDetails = showsDetails
-        observation?.cancel()
+        observation = nil
         if let category = item as? BackgroundServiceCategoryModel {
             title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
             change = { [weak category] enabled in
@@ -63,7 +63,7 @@ package final class BackgroundServiceCell: NSTableCellView {
                 return category?.isEnabled == true
             }
             observation = withPortableContinuousObservation { [weak self, category] _ in
-                guard let self else { return }
+                guard let self, representedItem === category else { return }
                 isOn = category.isEnabled
                 // A custom category's name changes in place.
                 title.stringValue = category.category.name
@@ -82,7 +82,7 @@ package final class BackgroundServiceCell: NSTableCellView {
                 return service?.isEnabled == true
             }
             observation = withPortableContinuousObservation { [weak self, service] _ in
-                guard let self else { return }
+                guard let self, representedItem === service else { return }
                 isOn = service.isEnabled
                 showDetail(self.showsDetails ? service.summary : "")
                 toolTip = service.help

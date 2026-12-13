@@ -31,8 +31,6 @@ final class BackgroundServicesInspectorModel: BackgroundServiceEditing {
         self.showProfileSettings = showProfileSettings
         selection = manager.selection
         profiles = manager.serviceProfiles
-        // The list takes the categories when it loads, which can come before the observation's first pass.
-        showCatalog()
         catalogObservation = withPortableContinuousObservation { [weak self] _ in self?.showCatalog() }
     }
 

@@ -519,8 +519,9 @@ private final class ServiceProfileCell: NSTableCellView {
         textField?.isEditable = profile.canEdit
         textField?.isSelectable = profile.canEdit
         observation = withPortableContinuousObservation { [weak self, profile] _ in
-            guard let field = self?.textField, field.currentEditor() == nil else { return }
-            field.stringValue = profile.name
+            guard let field = self?.textField, field.identifier?.rawValue == profile.id.uuidString else { return }
+            let name = profile.name
+            if field.currentEditor() == nil { field.stringValue = name }
         }
     }
 }

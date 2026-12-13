@@ -1,13 +1,13 @@
 {
-  "originHash" : "1f133da4cd6a89a9b2831410f2a79873fdcb4586f2594d3d086bde148956efdf",
+  "originHash" : "9d6964148cd909e0f3220d05fcf7e28f2f32a4ea44295884559419cb081d7a1f",
   "pins" : [
     {
       "identity" : "abibridge",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ABIBridge.git",
       "state" : {
-        "revision" : "8df8811bb6e0f8ac89238d441035957f31d7f57d",
-        "version" : "0.20.6"
+        "revision" : "3095a007a34804a269a4265b738a43ca0bb67642",
+        "version" : "0.21.0"
       }
     },
     {
@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/MachOKit.git",
       "state" : {
-        "revision" : "f0c6565435659aeb23369810874578d5344d13b7",
-        "version" : "0.55.0"
+        "revision" : "36ac4c9687abf01cab350b2ac0de3bd95c5f85da",
+        "version" : "0.57.0"
       }
     },
     {
@@ -41,8 +41,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ObservationBridge.git",
       "state" : {
-        "revision" : "1756608e005be5329af18e903cc8e08a1831f29a",
-        "version" : "0.15.17"
+        "revision" : "42d541c831ebd6e663d50db07ddf3fbdfd9fb160",
+        "version" : "0.17.0"
       }
     },
     {
@@ -86,8 +86,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/swift-fileio.git",
       "state" : {
-        "revision" : "13a83389fb4844f279b43012c4b8d7a3f95773bf",
-        "version" : "0.15.1"
+        "revision" : "02198978c92aad9339ae2258e5d419fe366c157b",
+        "version" : "0.16.1"
       }
     },
     {

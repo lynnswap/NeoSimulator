@@ -213,7 +213,6 @@ package final class DeviceScreenViewController: NSViewController, NSMenuItemVali
     package func showDevicePreview(ifDisplaying identifier: DeviceInventoryID) {
         guard displayedScreen?.id == identifier else { return }
         displayedScreen = nil
-        displayedScreenObservation?.cancel()
         displayedScreenObservation = nil
         canvasAccessory.setControls(nil)
         liveScreenContainer.view.isHidden = true
@@ -224,18 +223,17 @@ package final class DeviceScreenViewController: NSViewController, NSMenuItemVali
 
     /// Fits the accessory to the screen's updated controls, and shows the preview once the screen closes.
     private func observeDisplayedScreen() {
-        displayedScreenObservation?.cancel()
         guard let screen = displayedScreen else { return }
         guard screens.screen(for: screen.id) === screen else {
             showDevicePreview(ifDisplaying: screen.id)
             return
         }
-        displayedScreenObservation = withPortableContinuousObservation { [weak self, screen, screens] _ in
+        displayedScreenObservation = withPortableContinuousObservation { [weak self, screen, screens] event in
+            guard let self, displayedScreen === screen else { return }
             _ = screen.canvasControlsUpdates
             let isOpen = screens.screen(for: screen.id) === screen
-            guard let self else { return }
-            canvasAccessory.refresh()
             if !isOpen { showDevicePreview(ifDisplaying: screen.id) }
+            else if event.kind != .initial { canvasAccessory.refresh() }
         }
     }
 

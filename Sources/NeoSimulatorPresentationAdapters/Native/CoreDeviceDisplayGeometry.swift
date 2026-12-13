@@ -2,6 +2,7 @@ import ABIBridge
 import AppKit
 import NeoSimulatorDeviceIO
 import Observation
+import ObservationBridge
 import SwiftUI
 
 /// Reads the same normalized display orientation used by DeviceKit's display and HID owners.
@@ -447,15 +448,14 @@ package final class NativeDeviceCanvas {
         var displays: [NativeSwiftValue] = []
         while displays.isEmpty {
             try Task.checkCancellation()
-            let result = withObservationTracking {
-                Result<[NativeSwiftValue], any Error> {
-                    let info = try unsafe bindings.readDeviceInfo.unsafeInvoke(on: remote.object)
-                    guard let info = try unsafe bindings.readDisplayInfo.unsafeInvoke(on: info) else { return [] }
-                    return try unsafe bindings.displays.unsafeInvoke(on: info)
-                }
-            } onChange: { continuation.yield(()) }
-            displays = try result.get()
+            let result = try withPortableObservationTracking(options: .didSet) { () throws -> [NativeSwiftValue] in
+                let info = try unsafe bindings.readDeviceInfo.unsafeInvoke(on: remote.object)
+                guard let info = try unsafe bindings.readDisplayInfo.unsafeInvoke(on: info) else { return [] }
+                return try unsafe bindings.displays.unsafeInvoke(on: info)
+            } onChange: { _ in continuation.yield(()) }
+            displays = result.value
             if displays.isEmpty {
+                if let error = result.error { throw error }
                 guard await iterator.next() != nil else { throw CancellationError() }
             }
         }

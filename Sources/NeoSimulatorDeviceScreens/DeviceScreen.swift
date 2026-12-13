@@ -50,9 +50,8 @@ package final class DeviceScreen {
     // MARK: Observation
 
     package func startObserving() {
-        observation?.cancel()
-        observation = withPortableContinuousObservation { [weak self] _ in
-            guard let self else { return }
+        observation = withPortableContinuousObservation { [weak self] event in
+            guard let self, event.kind == .initial || observation != nil else { return }
             updateCanvasControls()
             canvasControlsRevision += 1
             canvasControlsUpdates = canvasControlsRevision
@@ -60,7 +59,6 @@ package final class DeviceScreen {
     }
 
     package func stopObserving() {
-        observation?.cancel()
         observation = nil
     }
 
