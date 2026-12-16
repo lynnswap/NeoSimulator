@@ -2,13 +2,13 @@
 
 Open a simulator in your own macOS app.
 
-Add the [NeoSimulator package](https://github.com/lynnswap/NeoSimulator) to an
+Add the [NeoSimulator package](https://github.com/lynns-lab/NeoSimulator) to an
 app targeting macOS 26.4 or later on Apple silicon. Use Xcode 27 or later with
 Swift 6.4 or later and install the simulator runtime you want to use.
 
-[NeoSimulatorKit](https://lynnswap.github.io/NeoSimulator/documentation/neosimulatorkit)
+[NeoSimulatorKit](../../Sources/NeoSimulatorKit/NeoSimulatorKit.docc/NeoSimulatorKit.md)
 provides device discovery, state, and commands. Add
-[NeoSimulatorUI](https://lynnswap.github.io/NeoSimulator/documentation/neosimulatorui)
+[NeoSimulatorUI](../../Sources/NeoSimulatorUI/NeoSimulatorUI.docc/NeoSimulatorUI.md)
 if you also want to show a screen in AppKit.
 
 ## Open a simulator
@@ -59,5 +59,5 @@ connections. If a capture failed to save, recover the file at the path in the
 error, or report the failure and call `context.acknowledgeCaptureFailures()`.
 Retry invalidation to finish outstanding work.
 
-The [MinimalSimulatorApp sample](https://github.com/lynnswap/NeoSimulator/tree/main/Examples/MinimalSimulatorApp)
+The [MinimalSimulatorApp sample](https://github.com/lynns-lab/NeoSimulator/tree/main/Examples/MinimalSimulatorApp)
 shows how to retain a screen and finish cleanup when an AppKit app quits.
