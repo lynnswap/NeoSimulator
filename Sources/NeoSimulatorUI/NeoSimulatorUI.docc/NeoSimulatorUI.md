@@ -13,7 +13,7 @@ or embed the screen with ``SimulatorScreenViewController``. Keep the screen
 while it is open and use its ``SimulatorScreen/session`` to send guest commands.
 
 For setup and sample code, see
-[Using the SDK](https://lynnswap.github.io/NeoSimulator/documentation/neosimulator/usingthesdk).
+[Using the SDK](../../../Documentation/NeoSimulator.docc/UsingTheSDK.md).
 
 ## Topics
 
