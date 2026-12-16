@@ -21,7 +21,7 @@ leaves that setting in place. To undo the change before uninstalling, use
 
 ## Documentation
 
-- [Using the SDK](https://lynnswap.github.io/NeoSimulator/documentation/neosimulator/usingthesdk)
+- [Using the SDK](Documentation/NeoSimulator.docc/UsingTheSDK.md)
 - [Migrating from the CLI](Documentation/MigratingFromCLI.md)
 - [Contributing](CONTRIBUTING.md)
 
