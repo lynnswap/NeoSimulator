@@ -15,7 +15,7 @@ read the device's state before repeating it. Use ``SimulatorContext/onError``
 for failures reported after a call returns.
 
 To add a screen to an AppKit app, see
-[Using the SDK](https://lynnswap.github.io/NeoSimulator/documentation/neosimulator/usingthesdk).
+[Using the SDK](../../../Documentation/NeoSimulator.docc/UsingTheSDK.md).
 
 ## Topics
 
