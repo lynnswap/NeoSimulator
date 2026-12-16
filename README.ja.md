@@ -16,7 +16,7 @@ NeoSimulator を起動すると、Xcode のシミュレータの表示先が Neo
 
 ## ドキュメント
 
-- [SDK の使い方（英語）](https://lynnswap.github.io/NeoSimulator/documentation/neosimulator/usingthesdk)
+- [SDK の使い方（英語）](Documentation/NeoSimulator.docc/UsingTheSDK.md)
 - [CLI 版からの移行](Documentation/MigratingFromCLI.ja.md)
 - [不具合報告とプルリクエスト（英語）](CONTRIBUTING.md)
 
