@@ -26,11 +26,18 @@ mkdir -p "$archives"
 # Article-only archives cannot resolve module symbol links. DocC's renderer adds the hosting base
 # to local links, so their destinations must start at /documentation in every deployment.
 python3 - "$repo_root" "$work_path/catalogs" <<'PYTHON'
+from os.path import relpath
 from pathlib import Path
 import shutil
 import sys
 
 root, catalogs = map(Path, sys.argv[1:3])
+# Source links remain usable on GitHub; stage them as owner-independent DocC routes.
+routes = {
+    root / "Documentation/NeoSimulator.docc/UsingTheSDK.md": "/documentation/neosimulator/usingthesdk",
+    root / "Sources/NeoSimulatorKit/NeoSimulatorKit.docc/NeoSimulatorKit.md": "/documentation/neosimulatorkit",
+    root / "Sources/NeoSimulatorUI/NeoSimulatorUI.docc/NeoSimulatorUI.md": "/documentation/neosimulatorui",
+}
 for name, source in {
     "NeoSimulator": root / "Documentation/NeoSimulator.docc",
     "NeoSimulatorKit": root / "Sources/NeoSimulatorKit/NeoSimulatorKit.docc",
@@ -39,7 +46,11 @@ for name, source in {
     destination = catalogs / (name + ".docc")
     shutil.copytree(source, destination)
     for page in destination.rglob("*.md"):
-        page.write_text(page.read_text().replace("https://lynnswap.github.io/NeoSimulator", ""))
+        markdown = page.read_text().replace("https://lynnswap.github.io/NeoSimulator", "")
+        source_dir = (source / page.relative_to(destination)).parent
+        for target, route in routes.items():
+            markdown = markdown.replace(f"]({relpath(target, source_dir)})", f"]({route})")
+        page.write_text(markdown)
 PYTHON
 
 swift package --package-path "$repo_root" --scratch-path "$work_path/package" \
