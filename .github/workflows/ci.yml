@@ -45,8 +45,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
-      - name: Select Xcode
-        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+      - name: Verify selected Xcode
+        run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
       - name: Show Xcode toolchain
         run: |
@@ -75,8 +75,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
-      - name: Select Xcode
-        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+      - name: Verify selected Xcode
+        run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
       - name: Check module graph
         run: scripts/check-module-graph.py
@@ -105,8 +105,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
-      - name: Select Xcode
-        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+      - name: Verify selected Xcode
+        run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
       - name: Test app bundle
         run: scripts/test-app-bundle.sh
