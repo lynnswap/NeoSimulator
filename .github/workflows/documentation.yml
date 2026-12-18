@@ -25,6 +25,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Select hosted Xcode
+        if: runner.environment != 'self-hosted'
+        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+
       - name: Verify selected Xcode
         run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
