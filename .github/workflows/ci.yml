@@ -29,15 +29,17 @@ concurrency:
 
 jobs:
   package:
-    name: ${{ matrix.test-target }} (Xcode 27.2)
-    runs-on: xcode-27
+    name: ${{ matrix.test-target }} (Xcode 27.3)
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         test-target: [NeoSimulatorHostSupportTests, NeoSimulatorAppTests]
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
       NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
     steps:
       - name: Checkout
@@ -61,11 +63,13 @@ jobs:
             -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
 
   inventory:
-    name: Module Graph and Live Inventory (Xcode 27.2)
-    runs-on: xcode-27
+    name: Module Graph and Live Inventory (Xcode 27.3)
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
       NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
     steps:
       - name: Checkout
@@ -89,11 +93,13 @@ jobs:
         run: '"$NEOSIMULATOR_DERIVED_DATA_PATH/Build/Products/Release/CoreDeviceInventoryProbe"'
 
   app:
-    name: App Bundle and Public SDK (Xcode 27.2)
-    runs-on: xcode-27
+    name: App Bundle and Public SDK (Xcode 27.3)
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
       NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
     steps:
       - name: Checkout
@@ -114,7 +120,9 @@ jobs:
   distribution:
     name: Distribution Scripts
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'macos-26' }}
     timeout-minutes: 5
     steps:
       - name: Checkout

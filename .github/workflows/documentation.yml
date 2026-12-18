@@ -15,10 +15,12 @@ jobs:
   build:
     name: Build documentation
     # Symbol graphs build the package, which requires the Xcode that CI builds it with.
-    runs-on: xcode-27
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,15 +33,25 @@ jobs:
           HOSTING_BASE_PATH: ${{ github.event.repository.name }}
         run: scripts/build-documentation.sh "$HOSTING_BASE_PATH"
 
+      - name: Archive Pages artifact
+        run: |
+          COPYFILE_DISABLE=1 tar -C .build/documentation \
+            -cf "$RUNNER_TEMP/artifact.tar" --exclude='.?*' .
+
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          path: .build/documentation
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
 
   deploy:
     name: Deploy documentation
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       pages: write
