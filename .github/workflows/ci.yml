@@ -29,23 +29,12 @@ concurrency:
 
 jobs:
   package:
-    name: ${{ matrix.test-target }} (Xcode ${{ matrix.xcode }})
-    runs-on: >-
-      ${{ matrix.test-target != 'NeoSimulatorAppTests' &&
-          github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
-          'xcode-runnerkit-public' || 'xcode-27' }}
+    name: NeoSimulatorAppTests (Xcode 27.2)
+    # The import confirmation UI test times out in the public VM.
+    runs-on: xcode-27
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - test-target: NeoSimulatorHostSupportTests
-            xcode: '27.3'
-          # The import confirmation UI test times out in the public VM.
-          - test-target: NeoSimulatorAppTests
-            xcode: '27.2'
     env:
-      DEVELOPER_DIR: ${{ matrix.test-target != 'NeoSimulatorAppTests' && github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || format('/Applications/Xcode_{0}.app/Contents/Developer', matrix.xcode) }}
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
     steps:
       - name: Checkout
@@ -56,9 +45,7 @@ jobs:
         run: sudo xcode-select --switch "$DEVELOPER_DIR"
 
       - name: Verify selected Xcode
-        env:
-          EXPECTED_XCODE: ${{ matrix.xcode }}
-        run: xcodebuild -version | grep -Fx "Xcode $EXPECTED_XCODE"
+        run: xcodebuild -version | grep -Fx 'Xcode 27.2'
 
       - name: Show Xcode toolchain
         run: |
@@ -70,16 +57,16 @@ jobs:
         run: |
           xcodebuild test -workspace NeoSimulator.xcworkspace -scheme NeoSimulatorKit \
             -destination 'platform=macOS,arch=arm64' \
-            -only-testing:${{ matrix.test-target }} \
+            -only-testing:NeoSimulatorAppTests \
             -enableCodeCoverage NO \
             -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
 
-  inventory:
-    name: Module Graph and Live Inventory (Xcode 27.3)
+  macos:
+    name: macOS tests and builds (Xcode 27.3)
     runs-on: >-
       ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
           'xcode-runnerkit-public' || 'xcode-27' }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
       NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
@@ -94,10 +81,22 @@ jobs:
       - name: Verify selected Xcode
         run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
+      - name: Test host support
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild test -workspace NeoSimulator.xcworkspace -scheme NeoSimulatorKit \
+            -destination 'platform=macOS,arch=arm64' \
+            -only-testing:NeoSimulatorHostSupportTests \
+            -enableCodeCoverage NO \
+            -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
+
       - name: Check module graph
+        if: ${{ !cancelled() }}
         run: scripts/check-module-graph.py
 
       - name: Build CoreDevice inventory probe
+        id: inventory-build
+        if: ${{ !cancelled() }}
         run: |
           xcodebuild build -workspace NeoSimulator.xcworkspace \
             -scheme CoreDeviceInventoryProbe -configuration Release \
@@ -106,49 +105,22 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Check live CoreDevice inventory
+        if: ${{ !cancelled() && steps.inventory-build.outcome == 'success' }}
         run: '"$NEOSIMULATOR_DERIVED_DATA_PATH/Build/Products/Release/CoreDeviceInventoryProbe"'
 
-  app:
-    name: App Bundle and Public SDK (Xcode 27.3)
-    runs-on: >-
-      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
-          'xcode-runnerkit-public' || 'xcode-27' }}
-    timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.3.app/Contents/Developer' }}
-      NEOSIMULATOR_DERIVED_DATA_PATH: ${{ github.workspace }}/.build/ci
-    steps:
-      - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-
-      - name: Select hosted Xcode
-        if: runner.environment != 'self-hosted'
-        run: sudo xcode-select --switch "$DEVELOPER_DIR"
-
-      - name: Verify selected Xcode
-        run: xcodebuild -version | grep -Fx 'Xcode 27.3'
-
       - name: Test app bundle
+        if: ${{ !cancelled() }}
         run: scripts/test-app-bundle.sh
 
       - name: Build public API consumer
+        if: ${{ !cancelled() }}
         working-directory: Examples/MinimalSimulatorApp
         run: |
           xcodebuild build -scheme MinimalSimulatorApp -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
 
-  distribution:
-    name: Distribution Scripts
-    if: github.event_name != 'pull_request'
-    runs-on: >-
-      ${{ github.repository_id == '1349004440' && github.repository_owner_id == '350999201' &&
-          'xcode-runnerkit-public' || 'macos-26' }}
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-
       - name: Validate distribution scripts
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: |
           bash -n \
             scripts/build-local.sh \
