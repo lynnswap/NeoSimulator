@@ -79,10 +79,11 @@ jobs:
         run: sudo xcode-select --switch "$DEVELOPER_DIR"
 
       - name: Verify selected Xcode
+        id: toolchain
         run: xcodebuild -version | grep -Fx 'Xcode 27.3'
 
       - name: Test host support
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
           xcodebuild test -workspace NeoSimulator.xcworkspace -scheme NeoSimulatorKit \
             -destination 'platform=macOS,arch=arm64' \
@@ -91,12 +92,12 @@ jobs:
             -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
 
       - name: Check module graph
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: scripts/check-module-graph.py
 
       - name: Build CoreDevice inventory probe
         id: inventory-build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
           xcodebuild build -workspace NeoSimulator.xcworkspace \
             -scheme CoreDeviceInventoryProbe -configuration Release \
@@ -105,22 +106,22 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Check live CoreDevice inventory
-        if: ${{ !cancelled() && steps.inventory-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.inventory-build.outcome == 'success' }}
         run: '"$NEOSIMULATOR_DERIVED_DATA_PATH/Build/Products/Release/CoreDeviceInventoryProbe"'
 
       - name: Test app bundle
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: scripts/test-app-bundle.sh
 
       - name: Build public API consumer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         working-directory: Examples/MinimalSimulatorApp
         run: |
           xcodebuild build -scheme MinimalSimulatorApp -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath "$NEOSIMULATOR_DERIVED_DATA_PATH"
 
       - name: Validate distribution scripts
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && github.event_name != 'pull_request' }}
         run: |
           bash -n \
             scripts/build-local.sh \
